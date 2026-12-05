@@ -5,7 +5,8 @@
 use crate::mount;
 use anyhow::{bail, Context, Result};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
+use std::process::Command;
 use std::path::{Component, Path};
 
 /// Where the kernel lists its disks, each a link to the device it is.
@@ -136,8 +137,17 @@ pub fn mount(drive: &Drive, at: &Path) -> Result<(String, &'static str)> {
                 Err(e) => tried.push(format!("{name} as {filesystem}: {}", e.root_cause())),
             }
         }
+        // Some Android kernels provide FUSE but omit the NTFS driver.
+        let mut header = [0; 11];
+        if fs::File::open(&device).and_then(|mut f| f.read_exact(&mut header)).is_ok() && &header[3..] == b"NTFS    " {
+            match Command::new("/system/bin/ntfs-3g").args(["-o", "ro,norecover,nosuid,nodev,noexec"]).arg(&device).arg(at).status() {
+                Ok(status) if status.success() => return Ok((name.to_string(), "ntfs-3g")),
+                Ok(status) => tried.push(format!("{name} as ntfs-3g: {status}")),
+                Err(error) => tried.push(format!("{name} as ntfs-3g: {error}")),
+            }
+        }
     }
-    bail!("{} holds no filesystem the kernel reads: {}", drive.disk, tried.join("; "))
+    bail!("{} could not be mounted: {}", drive.disk, tried.join("; "))
 }
 
 #[cfg(test)]

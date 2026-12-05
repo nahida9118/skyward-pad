@@ -1,0 +1,11 @@
+NTFS-3G 2026.11.30, ARM64 Linux, internal FUSE, statically linked.
+Source: https://deb.debian.org/debian/pool/main/n/ntfs-3g/ntfs-3g_2026.11.30.orig.tar.gz
+Source archive SHA-256: ef7162b8a94dc1a718d6e1e035345ae5ab96e8fa662b08ffccf06dd46baded43
+
+To rebuild in the extracted source directory with the GNU AArch64 cross compiler:
+
+    ./configure --host=aarch64-linux-gnu --with-fuse=internal --enable-really-static --disable-ntfsprogs --disable-plugins
+    make -j8
+    aarch64-linux-gnu-strip -o ntfs-3g src/ntfs-3g
+
+See COPYING and COPYING.LIB for the upstream licenses.
