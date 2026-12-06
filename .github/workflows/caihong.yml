@@ -1,0 +1,159 @@
+name: Build caihong
+
+# caihong has no [stock] section: ColorOS ships payload.bin, not a .zip the
+# packer reads, so the stock recovery comes from a release asset of the old
+# repository instead of the maker's server. This build is its own, and
+# devices-local/ sits outside devices/, so the tablet repo's device list never
+# sees this device and its own build stays as it was.
+#
+# What the stock base is assumed to be, carried over from the 2026-11-14 port
+# and not re-verified against the 2026-12-06 base:
+#   - the ramdisk is LZ4 legacy (0x184C2102), so the packer encodes it back
+#     with the host's own lz4
+#   - the ramdisk carries system/lib64/libsysutils.so and libcap.so, so
+#     [logd] stays empty; if either is gone, logd fails and every log is lost
+#
+# The AVB footer sits 64 bytes from the end, so a stock partition ends in four
+# zero bytes rather than in "AVBf"; skyward-pack seeks to size-64 and reads
+# there.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["caihong"]
+    paths:
+      - "crates/**"
+      - ".github/workflows/caihong.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  DEVICE: caihong
+  STOCK_LABEL: ColorOS-17
+  # The old repository still holds the stock recovery as a release asset.
+  STOCK_REPO: ABC9118/skyward
+
+jobs:
+  tools:
+    name: Build the recovery service and the packer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Build the recovery service for the phone
+        run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
+      - name: Build the second system's first program, static
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
+      - name: Build the packer
+        run: cargo build --locked --release -p skyward-pack
+      - name: Gather them
+        run: |
+          mkdir tools
+          cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
+          cp target/system-init/aarch64-linux-android/release/system-init tools/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tools
+          path: tools/
+          if-no-files-found: error
+          retention-days: 1
+
+  recovery:
+    name: Recovery for caihong
+    needs: tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools
+          path: tools
+      - name: Make the tools runnable
+        run: chmod +x tools/skyward tools/skyward-pack
+      # No device of the tablet repo takes the LZ4 path, so the shared setup
+      # action installs none; caihong does.
+      - name: Install lz4
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lz4
+      - name: Take the stock recovery from the stock-base release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ env.STOCK_REPO }}
+        run: |
+          mkdir -p stock
+          if ! gh release download stock-base --pattern '*.img' --dir stock; then
+            echo "::error::No stock-base release with a .img asset in $STOCK_REPO. Upload the whole stock recovery partition (100 MiB, starts with ANDROID!, AVBf footer 64 bytes from the end) as that release's asset."
+            exit 1
+          fi
+          ls -l stock
+      # Says what the base is before anything is built on it, so a wrong dump
+      # shows here rather than as a mystery failure later. Hex rather than
+      # text because both fields are binary, and bash drops null bytes in a
+      # command substitution.
+      - name: Check the stock recovery
+        run: |
+          image=$(ls stock/*.img | head -n1)
+          size=$(stat -c %s "$image")
+          sha=$(sha256sum "$image" | cut -d' ' -f1)
+          magic=$(head -c 8 "$image" | xxd -p)
+          avb=$(dd if="$image" bs=1 skip=$((size - 64)) count=4 status=none | xxd -p)
+          echo "image        $image"
+          echo "size         $size"
+          echo "sha256       $sha"
+          echo "magic        $magic  (414e44524f494421 is ANDROID!)"
+          echo "header_ver   $(od -An -tu4 -j40 -N4 "$image" | tr -d ' ')"
+          echo "kernel_size  $(od -An -tu4 -j8  -N4 "$image" | tr -d ' ')"
+          echo "ramdisk_size $(od -An -tu4 -j12 -N4 "$image" | tr -d ' ')"
+          echo "avb footer   $avb  (41564266 is AVBf, 64 bytes from the end)"
+          test "$magic" = "414e44524f494421" || { echo "::error::$image does not start with ANDROID! — it is not a boot image"; exit 1; }
+          test "$avb" = "41564266" || { echo "::error::$image has no AVBf at size-64 — the packer needs the whole recovery partition"; exit 1; }
+          if [ "$size" -ne 104857600 ]; then
+            echo "::warning::size is $size bytes, not 104857600 (100 MiB); the packer may refuse"
+          fi
+          if ! grep -v '^[[:space:]]*#' "devices-local/$DEVICE.stock.sha256" | awk '{print $1}' | grep -qx "$sha"; then
+            echo "::error::$sha is not listed in devices-local/$DEVICE.stock.sha256 — decide which build it is, then add it there"
+            exit 1
+          fi
+      # The base's own table of contents: a stock ColorOS recovery has no
+      # skyward/ tree, and skyward-pack refuses one carrying twres/ or FFiles.
+      - name: Say what the base holds
+        run: |
+          image=$(ls stock/*.img | head -n1)
+          tools/skyward-pack list "$image" > /tmp/base.txt || true
+          head -n 1 /tmp/base.txt
+          echo "entries          $(($(wc -l < /tmp/base.txt) - 2))"
+          echo "skyward/ entries $(grep -c 'skyward/' /tmp/base.txt || true)"
+          echo "custom recovery  $(grep -cE '(FFiles|twres)' /tmp/base.txt || true)"
+          grep -E '(system/bin/(init|recovery|adbd)|\.prop|libsysutils\.so|libcap\.so)$' /tmp/base.txt || echo "none of the expected entries found"
+      - name: Pack the recovery
+        id: pack
+        run: |
+          version="${GITHUB_SHA::7}"
+          name="skyward-$version-$DEVICE-$STOCK_LABEL"
+          mkdir out
+          tools/skyward-pack recovery --stock stock/*.img --binary tools/skyward --system-init tools/system-init \
+            --config "devices-local/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf \
+            --mono resources/fonts/KirkMono-Regular.ttf --mono-license resources/fonts/KirkMono-OFL.txt \
+            --out "out/$name.img"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -l "out/$name.img"
+      # The image is the whole partition, flashed as it is, and most of it is
+      # the room the recovery leaves empty; it is handed out zipped.
+      - name: Zip the image
+        working-directory: out
+        env:
+          NAME: ${{ steps.pack.outputs.name }}
+        run: zip -9 "$NAME.zip" "$NAME.img"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ steps.pack.outputs.name }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
