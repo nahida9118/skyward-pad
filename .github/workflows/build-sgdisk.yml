@@ -1,0 +1,79 @@
+name: Build sgdisk
+
+# sgdisk has no published binary: its port is source and a script. This builds
+# it with the NDK, pins the result in resources/sgdisk/sgdisk the way ntfs-3g
+# is pinned, and then starts the caihong build that packs it. A push made with
+# the workflow's own token does not start workflows, which is why the build is
+# started here rather than by the push.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["caihong"]
+    paths:
+      - "patches/sgdisk.py"
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  GPTFDISK: https://github.com/henry5450/gptfdisk-for-android
+  GPTFDISK_COMMIT: 3e37ba01fb82f541c05668be18513511efd13825
+
+jobs:
+  build:
+    name: Build sgdisk and pin it
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: caihong
+      - name: Install the Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+          add-to-path: false
+      # Outside the checkout: the sources are not what is being pinned, and
+      # only the binary they produce goes into the repository.
+      - name: Fetch the gptfdisk sources
+        run: |
+          git clone --filter=blob:none "$GPTFDISK" "$RUNNER_TEMP/gptfdisk"
+          git -C "$RUNNER_TEMP/gptfdisk" checkout "$GPTFDISK_COMMIT"
+      # The port's script builds popt 1.19 and ncurses for the phone before it
+      # builds anything; that is most of the few minutes here and never
+      # changes for a pinned commit.
+      - name: Remember the libraries it builds
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/gptfdisk/android/deps
+          key: gptfdisk-deps-${{ env.GPTFDISK_COMMIT }}
+      # Only sgdisk is taken: gdisk and cgdisk want a terminal, and fixparts
+      # only mends a broken table. popt and libc++ are linked in, so what comes
+      # out needs nothing but bionic in the ramdisk.
+      - name: Build sgdisk
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          "$RUNNER_TEMP/gptfdisk/tools/build-android.sh" --abi arm64-v8a --api 30
+          mkdir -p resources/sgdisk
+          cp "$RUNNER_TEMP/gptfdisk/dist/android-arm64-v8a/sgdisk" resources/sgdisk/sgdisk
+          ls -l resources/sgdisk/sgdisk
+      - name: Carry it in the packer
+        run: python3 patches/sgdisk.py
+      - name: Commit and push
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "already pinned"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Pin sgdisk for the phone and carry it in system/bin"
+            git push origin HEAD:caihong
+            git log --oneline -1
+          fi
+      - name: Start the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run caihong.yml --ref caihong
