@@ -72,6 +72,12 @@ const TOUCH_WAIT: Duration = Duration::from_secs(5);
 /// about as long after the screen goes off.
 const REST: Duration = Duration::from_secs(5);
 
+/// Whether the pages keep the panel lit for as long as they run, whatever
+/// the screen-off setting says. On while the panel's driver is under
+/// question: the frames are written where the panel reads them and nothing
+/// is committed, so a screen that goes dark cannot be lit again.
+const KEEP_AWAKE: bool = true;
+
 /// Where logs saved to the temporary folder go, in the recovery service's
 /// own folder, and where in internal storage the others do.
 const TMP_LOGS: &str = "/skyward/run/logs";
@@ -1354,6 +1360,11 @@ impl<'a> Pages<'a> {
         let named = locale.map(Lang::for_locale).transpose()?;
         app.take_settings(kept.settings(), named);
         app.configure_device(cfg);
+        // With KEEP_AWAKE, the last choice in SCREEN_OFF, which never goes
+        // dark: the panel stays lit until the pages stop.
+        if KEEP_AWAKE {
+            app.state.screen_off = skyward_ui::app::SCREEN_OFF.len() - 1;
+        }
         let keeper = Keeper::new(&kept);
         skyward_sys::kmsg(&format!(
             "the pages speak {:?}, {}, and the locale named is {}",

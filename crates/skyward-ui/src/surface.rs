@@ -218,6 +218,13 @@ pub mod kms {
     /// How long the display may take to complete a commit.
     const COMMIT_TIMEOUT: Duration = Duration::from_secs(2);
 
+    /// Temporary, while the panel's driver is under question: a frame is
+    /// written into the buffer the first commit bound, and nothing more is
+    /// committed. The commit after that first one ends the phone inside the
+    /// display driver's blend setup; the panel scans out continuously, so a
+    /// buffer written where it reads shows as it is written.
+    const PLAIN_SCANOUT: bool = true;
+
     struct Card(File);
 
     impl AsFd for Card {
@@ -890,6 +897,11 @@ pub mod kms {
             if (canvas.w, canvas.h) != (self.w, self.h) {
                 return Err(anyhow!("canvas {}x{} does not match the display {}x{}", canvas.w, canvas.h, self.w, self.h));
             }
+            // Temporary, with PLAIN_SCANOUT: the frame goes where the first
+            // commit put the planes, so it shows without another commit.
+            if PLAIN_SCANOUT {
+                self.back = 0;
+            }
             let order = self.order;
             let buf = &self.bufs[self.back];
             let pitch = buffer::Buffer::pitch(&buf.db) as usize;
@@ -906,6 +918,12 @@ pub mod kms {
                         }
                     }
                 }
+            }
+            // Temporary, with PLAIN_SCANOUT: nothing is committed, and the
+            // frame already written above is what the panel shows.
+            if PLAIN_SCANOUT && self.power == Power::On {
+                self.flipping = false;
+                return Ok(());
             }
             let mut req = if self.power == Power::Off {
                 self.restore.clone().unwrap_or_default()
