@@ -1,0 +1,7 @@
+# caihong 的原厂 recovery 底座。改这里 = 换底座，构建会强制核对。
+#
+# 2026-11-14  ColorOS 16 recovery（旧 Skyward 基于此构建）
+# 4ef8e11352137b35267a30646a015acc1861643b7b186eb4faf256815fe73f72  coloros_recovery_a.img
+#
+# 2026-12-06  ColorOS 17 recovery
+40ebbb5521af472a945a504e85877ebad6633df8baa1e8e4da9bcedf52fc0a48  coloros_recovery_a.img

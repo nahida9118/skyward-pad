@@ -1,0 +1,149 @@
+# =============================================================================
+# Skyward 设备配置 —— OnePlus Pad Pro (OPD2404 / caihong / SM8650 pineapple)
+# 原始整理：青芜ovo  二次修改：結束いのりがんばれ  平板仓适配：Nahida
+#
+# 位置：devices-local/，不进 devices/。
+# 原因：devices/ 里每个设备都要 [stock]（整包 OTA 地址 + recovery 的 sha256），
+# 而 ColorOS 只发 payload.bin 整包、我们手里是裸 recovery.img，所以底座走
+# .github/workflows/caihong.yml 自己下载。
+#
+# 本文件要点：
+#   1. tablet = true：12.1 寸宽屏走「主栏 + 详情栏」两栏布局
+#   2. [display] 写的是扫描输出的真实尺寸 3000x2120（横屏），不是系统的竖屏逻辑尺寸
+#   3. [touch] swap_xy + flip_y：触摸 IC 按竖屏 2120x3000 上报，两点实测定标
+#   4. [partitions] mounted 加 metadata：KeyMint 的 dm-default-key blob 在这上面
+#   5. 末尾一个 [[service]]：开机挂 Linux 分区
+# =============================================================================
+
+[device]
+codename = "caihong"
+# 12.1 寸宽屏，两栏布局
+tablet = true
+# /sys/class/qcom-haptics/lra_frequency_hz 节点存在但读恒 EINVAL(22)，
+# qcom-hv-haptics 未做 LRA 校准；打开它只会让 Haptics::open 硬失败。
+supports_vibration = false
+brand = "OnePlus"
+model = "OnePlus Pad Pro (OPD2404)"
+ab = true
+soc = { hans = "骁龙 8 Gen 3 移动平台 (SM8650)", hant = "驍龍 8 Gen 3 行動平台 (SM8650)", en = "Snapdragon 8 Gen 3 (SM8650)" }
+# 一加侧的版本号落点未最终确认；ro.build.display.id 是 schema 默认值，先沿用。
+os_version_prop = "ro.build.display.id"
+
+[display]
+# KMS 给的模式是 3000x2120x120vid（hdisplay=3000、vdisplay=2120）；
+# 面板原生是竖屏 2120x3000，扫的方向由 bootloader 摆好，我们不去转。
+width = 3000
+height = 2120
+density = 420
+diagonal = 12.1
+# 系统报的圆角半径 76 px（物理像素）。
+corner_radius = 76
+# 面板设备树没有小米那套 mi,mdss-dsi-panel-normal-max-brightness 属性，
+# 用 qcom,mdss-dsi-bl-max-level = 2047 当滑块上限（实测 max_brightness 一致）。
+normal_brightness = 2047
+
+[modules]
+# 与小米同代 GKI 布局：boot=kernel、init_boot=通用 ramdisk、
+# vendor_boot=vendor ramdisk + dtb、vendor_dlkm/system_dlkm 动态分区。
+# vendor 必须排第一：qca_cld3_kiwi_v2.ko 同时存在于 vendor_dlkm 和 vendor，
+# 但 modules.dep 里主模块与 34 个依赖的路径全是 /vendor/lib/modules/；
+# 从 vendor_dlkm 命中会让依赖按另一个目录解析，WLAN 起不来。
+sources = ["vendor", "vendor_dlkm", "vendor_boot", "system_dlkm"]
+# 触摸驱动暂不加载：ts_panel_notifier_callback 同步跑在 DRM commit 路径里，
+# panel-on 后 20~50 ms 内核静默挂死（v11 WARNING 实锤）。原厂 init 自己会拉它，
+# 这里再 load 一次只会多一遍。
+load = []
+
+[touch]
+# 小米靠 /sys/class/touch/touch_dev/enable_touch_raw = 0 让驱动自己报坐标；
+# 本机没有 /sys/class/touch/，全部节点在 /proc/touchpanel/（baseline_test /
+# tp_fw_update / coordinate / oplus_tp_direction ...），没有要写的。
+writes = []
+# 面板自报 x 0..21199、y 0..29999（竖屏 2120x3000），扫描输出是横屏 3000x2120。
+# 实测：画面左上角 raw(20579, 360) → 归一化(0.971, 0.012)；右下角 raw(279, 29370)
+# → (0.013, 0.979)。交换两轴再 y 镜像，两个角都对上。
+swap_xy = true
+flip_y = true
+# 手写笔单独上报（touchpanel_pen，event7），不接管，免得和手指抢 slot 0。
+ignored_devices = ["touchpanel_pen"]
+
+[firmware]
+# 一加的 WLAN 固件落点待逐项确认（modem_a / /vendor/firmware_mnt / oplusreserve*）。
+partition = "modem"
+
+[partitions]
+# 一加把 persist 挂 /mnt/vendor/persist，安全世界密钥 / WLAN MAC 在这里。
+# metadata 必需：KeyMint 解开的 dm-default-key blob 在 metadata 上，
+# Weaver 的 slot 数据也在 /metadata/weaver/ 下；不挂它，凭证校验永远拿不到合成密码。
+mounted = ["persist", "metadata"]
+
+# [logd] —— 有意留空。
+# 已解包原厂 recovery_a 的 ramdisk（760 条目 / 解压 69 MB）核对：
+# system/lib64/libsysutils.so、system/lib64/libcap.so 两个库原厂 ramdisk 自带，
+# 且 init.rc 里 service logd 是 class core，由原厂 init 自行拉起。本机如果照抄
+# 小米的 [logd]，start_logd() 会去 /mnt/system/system/lib64 拷文件，路径不存在时
+# logd 反而起不来（只写 kmsg，不抛错），日志会丢。
+
+[wlan]
+# 实测修正：rfkill.ko 在 sources 的 system_dlkm 源里有扁平副本
+# /system_dlkm/flatten/lib/modules/rfkill.ko，skyward_modules 能从这里找到。
+# 本机 vendor 的 modules.dep 里 qca_cld3_kiwi_v2 依赖链不含 rfkill，
+# 但 cfg80211.ko 需要 rfkill_* 符号：不先加载 rfkill 就会
+# "Unknown symbol rfkill_alloc" → 整个驱动加载失败。
+modules = ["rfkill", "qca_cld3_kiwi_v2"]
+# 实测：加载 qca_cld3_kiwi_v2 后 cnss2 平台驱动 probe 成功、目录出现，
+# 写 fs_ready=1 触发芯片上电 + 固件加载（从 modem 分区），wlan0 约 12 秒后出现。
+writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
+interface = "wlan0"
+supplicant = "/vendor/bin/hw/wpa_supplicant"
+# /dev/skyward_binder 放最前提供 RECO 版 libbinder；ramdisk 的 /system/lib64
+# 提供带 sk_dup 的 libcrypto。SYST fallback 前置会让 wpa_supplicant 加载缺
+# sk_dup 的 libcrypto → CANNOT LINK exit 1。
+libraries = ["/dev/skyward_binder", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
+service = "android.hardware.wifi.supplicant.ISupplicant/default"
+# 用一加/OPlus 自己的探测地址。
+probe = "http://conn1.oppomobile.com/generate_204"
+
+# [update] / [stock] —— 有意留空（理由见文件头）。
+# 本地原厂 stock：100 MiB 分区全镜像，尾部 64 字节处有 AVBf footer，
+# sha256 见 devices-local/caihong.stock.sha256。
+
+[backup]
+# 本机 by-name 里是 nonmodemst1 / nonmodemst2，不是小米的 modemst1/2；
+# 另有 oplusreserve1..5 / vm-persist。基带与校准数据落点待逐项确认。
+efs = ["nonmodemst1", "nonmodemst2", "persist", "vm-persist"]
+data_skipped = []
+
+[wipe]
+# 去掉小米的 /data/miuilog，换成高通/OPlus 通用日志目录。
+logs = [
+    "/data/vendor/diag",
+    "/data/vendor/bsplog",
+    "/data/vendor/log",
+    "/data/vendor/ramdump",
+    "/data/vendor/ramdump_ssr",
+    "/data/vendor/ssrdump",
+    "/data/vendor/tombstones",
+    "/data/vendor/wlan_logs",
+]
+
+# ---------------------------------------------------------------------------
+# 开机挂载 Linux 分区
+#
+# 文件管理器按绝对路径浏览，顶栏第一个胶囊就叫「根目录」，所以挂在 /mnt 下就能
+# 走到：根目录 → mnt → linux。
+#
+# 两条硬约束，来自 Service 的语义：
+#   - oneshot 的服务必须成功退出，且它会挡住写在它后面的服务
+#     → 放在所有 [[service]] 的最后，且结尾必须有 || true
+#   - 服务按书写顺序启动，所以 mkdir 和 mount 写在同一行里先后执行
+#
+# 文件系统脏（上次 Linux 未正常关机）时不能用 -o ro，ext4 会拒绝，
+# 所以给 rw 让 journal 回放完成；别和 Android 同时挂同一个分区。
+[[service]]
+path = "/system/bin/sh"
+args = ["-c", "mkdir -p /mnt/linux && mount -t ext4 -o rw,noatime,nodev /dev/block/by-name/linux /mnt/linux || true"]
+libraries = ["/system/lib64"]
+oneshot = true
+user = "root"
+groups = ["root"]
