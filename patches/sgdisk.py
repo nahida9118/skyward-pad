@@ -2,10 +2,12 @@
 """Put sgdisk beside ntfs-3g in system/bin.
 
 resources/sgdisk/sgdisk is the aarch64 binary built by
-.github/workflows/build-sgdisk.yml: the Android port of gptfdisk links popt
-and libc++ statically, so it needs nothing but bionic at run time. The packer
-carries it the way it already carries ntfs-3g, so no new argument is needed
-and the caihong workflow stays as it is.
+.github/workflows/build-sgdisk.yml from the Android port of gptfdisk at
+commit 3e37ba0, which is GPL-2.0-or-later; the build fetches that source and
+says where it came from. The port links popt and libc++ statically, so the
+binary needs only libc, libm and libdl, which a recovery ramdisk has. The
+packer carries it the way it already carries ntfs-3g, so the caihong workflow
+needs no new argument.
 """
 
 import sys
