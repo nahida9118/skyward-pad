@@ -798,6 +798,13 @@ pub mod kms {
                 .into_iter()
                 .find(|(f, _)| candidates.iter().all(|c| c.1.contains(&(*f as u32))))
                 .ok_or_else(|| anyhow!("the primary planes share none of the 32-bit RGB formats"))?;
+            probe::said(&format!(
+                "meter: surface fourcc={:#x} swizzle={} strips={} planes={}",
+                fourcc as u32,
+                matches!(&order, Order::Bgra),
+                strips,
+                candidates.len()
+            ));
 
             let make = || -> Result<Buf> {
                 let db = card.create_dumb_buffer((w, h), fourcc, 32).context("create dumb buffer")?;
@@ -1096,6 +1103,7 @@ pub mod kms {
             if (canvas.w, canvas.h) != (self.w, self.h) {
                 return Err(anyhow!("canvas {}x{} does not match the display {}x{}", canvas.w, canvas.h, self.w, self.h));
             }
+            let copy_start = std::time::Instant::now();
             // Temporary, with PLAIN_SCANOUT: the frame goes where the first
             // commit put the planes, so it shows without another commit.
             if probe::plain() {
@@ -1153,6 +1161,7 @@ pub mod kms {
                 }
             }
             }
+            let copy_us = copy_start.elapsed().as_micros() as u64;
             // Temporary, with PLAIN_SCANOUT: nothing is committed, and the
             // frame already written above is what the panel shows.
             if probe::plain() && self.power == Power::On {
@@ -1169,6 +1178,18 @@ pub mod kms {
                 let pace = PLAIN_PACE.as_micros() as u64;
                 if last != 0 && now > last && now - last < pace {
                     std::thread::sleep(std::time::Duration::from_micros(pace - (now - last)));
+                }
+                static METERED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let counted = METERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if counted % 30 == 0 {
+                    probe::said(&format!(
+                        "meter: copy {} us for {} bytes, frame {} at {} ms, interval {} us",
+                        copy_us,
+                        row * self.h as usize,
+                        counted,
+                        pace / 1000,
+                        if last == 0 { 0 } else { now - last }
+                    ));
                 }
                 return Ok(());
             }
