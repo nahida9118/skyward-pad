@@ -348,6 +348,9 @@ impl Connection {
                             uid[0], uid[1], hex(payload), sample.as_ref().err().map(|e| format!("{e:#}"))));
                     }
                     if !(self.sensor == Some(uid) || self.candidates.contains(&uid)) { continue; }
+                    if EVENTS.fetch_add(1, Ordering::Relaxed) < 3 {
+                        let _ = skyward_sys::kmsg(&format!("SSC event for {uid:?}: {} fields, {} bytes", fields.len(), payload.len()));
+                    }
                     // Only three axes are a motion sensor; a one-axis event is
                     // skipped rather than taken as the end of the talk.
                     let Ok(sample) = sample else { continue };
