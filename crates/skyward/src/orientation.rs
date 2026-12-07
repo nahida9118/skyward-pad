@@ -261,13 +261,12 @@ impl Connection {
                     if told(&TOLD_SERVICE) {
                         let _ = skyward_sys::kmsg(&format!("SSC answers at node {} port {}", words[3], words[4]));
                     }
-                    // No data type and no updates, but narrowed to the
-                    // default set: the ten that came back without it carried
-                    // no accelerometer, and the default set is the one the
-                    // framework would use for turning the screen.
+                    // "accel" by name, with updates: SSC answers at once
+                    // with "nothing yet" when the sensor processor is still
+                    // registering its sensors, and with the identity later.
                     let mut query = Vec::new();
-                    bytes(&mut query, 1, b"");
-                    query.extend_from_slice(&[0x10, 0, 0x18, 1]);
+                    bytes(&mut query, 1, b"accel");
+                    query.extend_from_slice(&[0x10, 1, 0x18, 0]);
                     self.request(LOOKUP, 512, &query)?;
                 }
                 continue;
@@ -280,6 +279,12 @@ impl Connection {
                 if uid == LOOKUP && message == 768 && self.sensor.is_none() {
                     let fields = fields(payload)?;
                     let seen = SEEN.fetch_add(1, Ordering::Relaxed);
+                    if seen < 12 {
+                        let said: Vec<_> = fields.iter()
+                            .map(|&(tag, wire, value)| format!("{tag}/{wire}:{}", hex(value)))
+                            .collect();
+                        let _ = skyward_sys::kmsg(&format!("SSC reply {seen} after {} ms: {}", now, said.join(" ")));
+                    }
                     // A reply that names the sensor and carries its identity
                     // at once leaves nothing to guess.
                     let mut named = false;
