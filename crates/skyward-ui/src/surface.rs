@@ -345,6 +345,8 @@ pub mod kms {
             // while the starts a commit ended are few enough to be worth it.
             let plain = !(mode == "commit" && endings < ENDINGS);
             dump_pstore();
+            let panics = fs::read_to_string("/proc/sys/kernel/panic_on_oops").unwrap_or_default();
+            say(&format!("panic_on_oops={}", panics.trim()));
             say(&format!("boot mode={mode:?} plain={plain} endings={endings} tries={}", TRIES));
             State { plain, commit: !plain, made: 0 }
         }
@@ -1114,6 +1116,18 @@ pub mod kms {
                     req.add_property(self.crtc, id, setup);
                 }
                 flags |= AtomicCommitFlags::ALLOW_MODESET;
+            }
+            // The first commit in commit mode is the one the phone does not
+            // come back from, and it comes ten seconds into a boot: held here,
+            // it gives the host the time to take up what the kernel says.
+            {
+                static HELD: std::sync::Once = std::sync::Once::new();
+                HELD.call_once(|| {
+                    if !probe::plain() {
+                        probe::said("holding the first commit for 20 s");
+                        std::thread::sleep(std::time::Duration::from_secs(20));
+                    }
+                });
             }
             let began = Instant::now();
             probe::begin(&format!("{}x{} planes={} on={}", self.w, self.h, self.planes.len(), self.power == Power::On));
