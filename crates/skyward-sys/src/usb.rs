@@ -35,6 +35,17 @@ const CONFIG: &str = "/config/usb_gadget/g1/configs/b.1";
 /// own recovery tells it.
 const ID_MTP_ADB: &str = "0x4ee2";
 
+/// Take the gadget off the controller, where it is on one: the kernel takes
+/// "none" only from a gadget that is bound, and the rule init runs for "none"
+/// has taken this one off already by the time the port is built again.
+fn take_off() -> Result<()> {
+    let bound = fs::read_to_string(format!("{GADGET}/UDC")).unwrap_or_default();
+    if bound.trim().is_empty() {
+        return Ok(());
+    }
+    fs::write(format!("{GADGET}/UDC"), "none").with_context(|| format!("take the port off {GADGET}"))
+}
+
 /// Build the gadget for files beside adb and hand it to the controller, as
 /// the phone's init.rc does for the configurations it has rules for: the one
 /// this phone ships has no rule for `mtp,adb`, so the port stayed at none.
@@ -49,7 +60,7 @@ fn files_beside_adb(timeout: Duration) -> Result<()> {
         ensure!(start.elapsed() < timeout, "adbd still runs {} ms after it was told to stop", timeout.as_millis());
         thread::sleep(Duration::from_millis(10));
     }
-    fs::write(format!("{GADGET}/UDC"), "none").with_context(|| format!("take the port off {GADGET}"))?;
+    take_off()?;
     for slot in ["f1", "f2"] {
         let _ = fs::remove_file(format!("{CONFIG}/{slot}"));
     }
