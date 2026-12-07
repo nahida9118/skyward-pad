@@ -234,7 +234,7 @@ pub mod kms {
         const ACCOUNT: &str = "/mnt/vendor/persist/kms.log";
 
         /// How many commits one start may make in all.
-        const TRIES: u32 = 3;
+        const TRIES: u32 = 40;
 
         /// How many starts a commit may end before the commits stop for good.
         const ENDINGS: u32 = 3;
@@ -282,7 +282,11 @@ pub mod kms {
             }
             if state.made >= TRIES {
                 state.commit = false;
-                state.plain = true;
+                // A frame per strip goes into buffers of its own, one strip
+                // wide: the plain path writes a whole row into the first of
+                // them and would run past its end.
+                let strips = state.mode == "strips";
+                state.plain = !strips;
                 drop(state);
                 say(&format!("gave up after {} commits this start", TRIES));
                 return;
@@ -1238,8 +1242,8 @@ pub mod kms {
             match self.settle() {
                 Ok(()) => probe::said(&format!("the frame before came after {} ms", began.elapsed().as_millis())),
                 Err(e) => {
-                    probe::said(&format!("the frame before never came: {e}"));
-                    return Err(e);
+                    probe::said(&format!("the frame before never came, going on: {e}"));
+                    self.flipping = false;
                 }
             }
             let committed = self.card.atomic_commit(flags, req);
