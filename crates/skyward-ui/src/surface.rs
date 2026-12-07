@@ -225,6 +225,11 @@ pub mod kms {
     /// buffer written where it reads shows as it is written.
     const PLAIN_SCANOUT: bool = true;
 
+    /// How often a frame goes into the buffer the panel reads where nothing
+    /// is committed to pace the loop. Thirty times a second keeps the phone
+    /// cool and still reads as smooth.
+    const PLAIN_PACE: std::time::Duration = std::time::Duration::from_millis(33);
+
     struct Card(File);
 
     impl AsFd for Card {
@@ -923,6 +928,19 @@ pub mod kms {
             // frame already written above is what the panel shows.
             if PLAIN_SCANOUT && self.power == Power::On {
                 self.flipping = false;
+                // Nothing is committed, so nothing tells the loop when the
+                // panel has taken the frame: left to itself it wrote the frame
+                // again as fast as memory took it, one core at full tilt, and
+                // the phone shut itself down from the heat within minutes.
+                static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let origin = *ORIGIN.get_or_init(std::time::Instant::now);
+                let now = origin.elapsed().as_micros() as u64;
+                let last = LAST.swap(now, std::sync::atomic::Ordering::Relaxed);
+                let pace = PLAIN_PACE.as_micros() as u64;
+                if last != 0 && now > last && now - last < pace {
+                    std::thread::sleep(std::time::Duration::from_micros(pace - (now - last)));
+                }
                 return Ok(());
             }
             let mut req = if self.power == Power::Off {

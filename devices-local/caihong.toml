@@ -204,3 +204,14 @@ libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64"]
 ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
 user = "root"
 groups = ["root", "system", "drmrpc"]
+
+# 恢复环境里没有温控 HAL、也没有充电电流闭环，热量只有内核默认策略在管。
+# UI 每帧整体重写曾让一核满速、95 ℃ 附近两分钟重启一次；帧已限速，这里再把
+# 各 cluster 的最高频压到 1.2 GHz，留出温度余量（代价是 UI 稍慢）。
+[[service]]
+path = "/system/bin/sh"
+args = ["-c", 'log=/skyward/cpu-heat.log; exec >>$log 2>&1; for p in /sys/devices/system/cpu/cpufreq/policy*; do cur=$(cat $p/scaling_max_freq 2>/dev/null); top=1200000; if [ -n "$cur" ] && [ "$cur" -gt "$top" ]; then echo $top > $p/scaling_max_freq; fi; echo "$p max=$(cat $p/scaling_max_freq 2>/dev/null)"; done; true']
+libraries = ["/system/lib64"]
+oneshot = true
+user = "root"
+groups = ["root"]
