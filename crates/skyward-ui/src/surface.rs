@@ -695,7 +695,7 @@ pub mod kms {
     impl KmsSurface {
         /// The page is drawn at this many tenths of the panel's size, and the
         /// display processor scales each strip up to the strip it covers.
-        const RENDER_TENTHS: u32 = 9;
+        const RENDER_TENTHS: u32 = 10;
 
         pub fn open(path: &str) -> Result<Self> {
             // What a frame costs is drawing it, and that goes with the area

@@ -348,7 +348,10 @@ impl Canvas {
     /// Dim this opaque canvas toward black, keeping `level` of its light.
     pub fn dim(&mut self, level: f32) {
         let keep = (level.clamp(0.0, 1.0) * 256.0).round() as u32;
-        if keep >= 256 {
+        // Dimmed by nothing, or wholly, the page is already what it should be:
+        // walking every pixel to leave it as it was took a frame milliseconds
+        // it did not have.
+        if keep == 0 || keep >= 256 {
             return;
         }
         for p in self.data.as_chunks_mut::<4>().0 {

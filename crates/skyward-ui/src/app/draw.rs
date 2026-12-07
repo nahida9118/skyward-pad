@@ -168,6 +168,7 @@ impl App {
     /// while a cable has just gone in, both as dark as the content stands
     /// as the panel goes off or comes up.
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
+        let page_at = std::time::Instant::now();
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
         if charge < 1.0 {
             if let Some(mut tablet) = self.tablet.take() {
@@ -184,7 +185,17 @@ impl App {
         if charge > 0.0 {
             self.compose_charging(out, f, info, charge, now);
         }
+        let page_us = page_at.elapsed().as_micros() as u64;
+        let dim_at = std::time::Instant::now();
         out.dim(self.curtain.level(now));
+        let dim_us = dim_at.elapsed().as_micros() as u64;
+        static METERED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if METERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 30 == 0 {
+            crate::surface::kms::said(&format!(
+                "meter: page {} us, dim {} us, {}x{}",
+                page_us, dim_us, out.w, out.h
+            ));
+        }
     }
 
     /// The charging screen, `level` of the way over the page drawn on `out`.
@@ -215,7 +226,12 @@ impl App {
     fn compose_page(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         // A page opened is drawn from its left edge as it slides in.
         let opening = self.turn.as_ref().is_some_and(|t| !t.back);
+        let render_at = std::time::Instant::now();
         self.render(f, info, if opening { 0 } else { self.w });
+        static RENDERED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if RENDERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 30 == 0 {
+            crate::surface::kms::said(&format!("meter: render {} us, page {}x{}", render_at.elapsed().as_micros(), out.w, out.h));
+        }
         let screen = self.screen();
         let scroll = self.top().1;
         let offset = (scroll + self.overscroll(now)).round();
