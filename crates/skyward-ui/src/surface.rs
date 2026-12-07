@@ -215,6 +215,12 @@ pub mod kms {
     use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
     use std::time::{Duration, Instant};
 
+    /// Write a line to the account, for a frame that counted something of its
+    /// own: the same file the commits are told of.
+    pub fn said(said: &str) {
+        probe::said(said);
+    }
+
     /// TEMPORARY, while the display is under question: what the frames do is
     /// taken from a file on a partition that outlives a reboot, and what a
     /// commit did is written there before it is made, so that a commit the
