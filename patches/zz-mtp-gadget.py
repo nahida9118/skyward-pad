@@ -134,7 +134,13 @@ def replace_once(old: str, new: str, what: str) -> None:
 
 def main() -> None:
     replace_once(OLD_IMPORTS, NEW_IMPORTS, "imports")
-    replace_once(OLD_SET, NEW_SET, "set")
+    # A short marker: the block a pristine tree gets and the one already
+    # written are the same in what matters, and a whole-text match would fail
+    # on a stray byte.
+    if "fn files_beside_adb(timeout: Duration) -> Result<()> {" in PATH.read_text():
+        print("zz-mtp-gadget: set: already there")
+    else:
+        replace_once(OLD_SET, NEW_SET, "set")
     replace_once(OLD_SWITCH, NEW_SWITCH, "switch")
 
 
