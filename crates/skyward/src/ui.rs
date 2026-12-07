@@ -1840,6 +1840,17 @@ impl<'a> Pages<'a> {
                     self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
                     compose_us = composed.elapsed().as_micros() as u64;
                     present(&mut self.surface, &self.screen, self.rotation, &mut self.native)?;
+                    // What drawing the page cost, where the frame's other meter
+                    // lines go: that log takes the line and never fails a frame.
+                    static COMPOSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let counted = COMPOSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if counted % 30 == 0 {
+                        skyward_ui::surface::kms::said(&format!(
+                            "meter: compose {} us, whole frame {} ms",
+                            compose_us,
+                            t0.elapsed().as_millis()
+                        ));
+                    }
                 }
                 if self.first_frame || (self.ui_started.elapsed() < Duration::from_secs(15) && t0.elapsed() >= Duration::from_millis(250)) {
                     skyward_sys::kmsg(&format!("UI frame {:?}: {} ms, {} ms since UI start, first={}",
