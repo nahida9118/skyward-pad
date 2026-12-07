@@ -28,7 +28,7 @@ NEW = """        // A program that never becomes what it says it will be is said
 """
 
 src = open(SOURCE).read()
-if "if let Err(error) = ready(&waiting)" in src:
+if "if let Err(error) = ready(&waiting" in src:
     print(f"{SOURCE}: a program that is never ready holds up nothing")
     sys.exit(0)
 if src.count(OLD) != 1:
