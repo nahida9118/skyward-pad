@@ -85,6 +85,11 @@ def once(old: str, new: str, what: str) -> None:
 
 
 def main() -> None:
+    # A later patch may have taken the reply apart: the pieces this one
+    # writes are gone with it, and the query it writes stays as it left it.
+    if "candidates: Vec<[u64; 2]>" in PATH.read_text():
+        print("zzzzz-orientation-enumerate: the reply is already taken apart")
+        return
     once(OLD_IMPORTS, NEW_IMPORTS, "imports")
     once(STATIC_ANCHOR, STATIC, "static")
     once(OLD_QUERY, NEW_QUERY, "query")
