@@ -64,4 +64,4 @@ for old, name in ((CONST_OLD, "the restart delay"), (LOOP_OLD, "the supervisor's
         sys.exit(f"{SOURCE}: expected exactly one {name}")
 src = src.replace(CONST_OLD, CONST_NEW).replace(LOOP_OLD, LOOP_NEW).replace(END_OLD, END_NEW)
 open(SOURCE, "w").write(src)
-print(f"{SOURCE}: a program that keeps ending at once is left ended after {RESTARTS_AT_ONCE} tries")
+print(f"{SOURCE}: a program that keeps ending at once is left ended after a few tries")
