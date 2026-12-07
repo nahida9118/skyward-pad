@@ -18,8 +18,10 @@ SOURCE = "crates/skyward-ui/src/surface.rs"
 SCREEN = "crates/skyward/src/ui.rs"
 
 src = open(SOURCE).read()
-if "RENDER_TENTHS: u32 = 9;" in src:
-    print(f"{SOURCE}: the page is already drawn at nine tenths")
+# A later script may move the size again: whichever size the constant ends at,
+# this one has done its work once a size of its own is there.
+if "RENDER_TENTHS: u32 = 9;" in src or "RENDER_TENTHS: u32 = 10;" in src:
+    print(f"{SOURCE}: the page is already drawn at a tenths of the panel's size")
     sys.exit(0)
 
 if src.count("const RENDER_TENTHS: u32 = 8;") != 1:

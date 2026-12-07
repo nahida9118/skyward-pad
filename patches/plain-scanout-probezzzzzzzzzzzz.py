@@ -20,7 +20,9 @@ DRAW = "crates/skyward-ui/src/app/draw.rs"
 CANVAS = "crates/skyward-ui/src/canvas.rs"
 
 src = open(SOURCE).read()
-if "RENDER_TENTHS: u32 = 10;" in src:
+# Its own meter line inside the frame says it has run, whichever size the
+# page's constant is left at afterwards.
+if "RENDER_TENTHS: u32 = 10;" in src or "meter: page " in open(DRAW).read():
     print(f"{SOURCE}: the page is already drawn at the panel's own size")
     sys.exit(0)
 
