@@ -269,8 +269,12 @@ user = "root"
 groups = ["root", "system"]
 
 [[service]]
-path = "/vendor/bin/sscrpcd"
-args = ["sensorspd"]
+path = "/system/bin/sh"
+# sensorspd 自己的话此前一行都看不到，只有 adsp 那两行。它现在写进
+# /skyward/sscrpcd.log，并把开始前读到的东西一并说出来：vendor 上的
+# 传感器配置在不在、注册表里到底有哪些条目——persist 的
+# sensors_list.txt 里没有加速度计，这一层得先有答案。
+args = ["-c", 'log=/skyward/sscrpcd.log; exec >>$log 2>&1; echo "== sensors config"; ls /vendor/etc/sensors 2>&1; ls /vendor/etc/sensors/config 2>&1 | head -40; echo "== registry"; cat /mnt/vendor/persist/sensors/sns_reg_version 2>&1; ls /mnt/vendor/persist/sensors/registry/registry 2>&1 | tr "\n" " "; echo; echo "== accel"; grep -rl -i accel /vendor/etc/sensors 2>/dev/null | head; echo "== start"; exec /vendor/bin/sscrpcd sensorspd']
 mounts = [{ source = "/skyward/run/sensor-persist", target = "/mnt/vendor/persist" }]
 environment = { ADSP_LIBRARY_PATH = "/vendor/lib/rfsa/adsp;/vendor/dsp;/vendor/firmware_mnt/image" }
 libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64"]
