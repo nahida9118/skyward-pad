@@ -30,6 +30,10 @@ jobs:
             echo "== $patch"
             python3 "$patch"
           done
+      # A configuration that parses here cannot stop the build a minute
+      # later: a duplicate section reads as a duplicate key to both.
+      - name: Check the configuration still parses
+        run: python3 -c "import tomllib; tomllib.load(open('devices-local/caihong.toml','rb'))"
       - name: Commit and push
         run: |
           if [ -z "$(git status --porcelain)" ]; then
