@@ -135,7 +135,10 @@ def main() -> None:
         print("zzzzzzzzz-orientation-named: block: already there")
     else:
         once(OLD_BLOCK, NEW_BLOCK, "block")
-    once(OLD_EVENT, NEW_EVENT, "event")
+    if "SSC event {arrived}" in PATH.read_text():
+        print("zzzzzzzzz-orientation-named: event: already there")
+    else:
+        once(OLD_EVENT, NEW_EVENT, "event")
     once(OLD_STATIC, NEW_STATIC, "static")
 
 
