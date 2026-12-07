@@ -3,7 +3,23 @@ use anyhow::{bail, Context, Result};
 /// The mark libbinder writes into every call header. Both ends have to agree
 /// on it: it tells apart the copies of libbinder a phone carries, and the one
 /// the recovery's own programs are built from is the recovery copy.
-const HEADER: i32 = i32::from_be_bytes(*b"RECO");
+const HEADER_RECOVERY: i32 = i32::from_be_bytes(*b"RECO");
+
+/// The mark the phone's own system's copy of libbinder writes, which its
+/// hardware services and its own service directory are built from.
+const HEADER_SYSTEM: i32 = i32::from_be_bytes(*b"SYST");
+
+/// The property that says whose copy the other end of the call is, where it is
+/// not the recovery's own: `system` for the phone's.
+const HEADER_TOLD: &str = "skyward.parcel.header";
+
+/// The mark to open a call with, which both ends have to agree on.
+fn header() -> i32 {
+    match skyward_sys::prop(HEADER_TOLD).unwrap_or_default().as_str() {
+        "system" => HEADER_SYSTEM,
+        _ => HEADER_RECOVERY,
+    }
+}
 
 /// Strict mode gathers violations rather than acting on them; a caller with
 /// no policy of its own still sets that bit.
@@ -76,7 +92,7 @@ impl Parcel {
         let mut p = Parcel::default();
         p.i32(STRICT_MODE_PENALTY_GATHER);
         p.i32(UNSET_WORK_SOURCE);
-        p.i32(HEADER);
+        p.i32(header());
         p.string(interface);
         p
     }
