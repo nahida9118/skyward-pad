@@ -625,6 +625,23 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     if !told.is_empty() {
         secure::publish_descriptions(&told)?;
         skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
+        // The directory takes the descriptions in a moment after they are
+        // written, and a service that registers before that is turned away:
+        // nothing registers it again, and the bring-up ends there. So it is
+        // asked until it knows each of them, which is also what has it read
+        // them.
+        let binder = skyward_binder::driver::Binder::open()?;
+        let until = std::time::Instant::now() + DIRECTORY_KNOWS;
+        for name in &told {
+            while !skyward_binder::service::declared(&binder, name)? {
+                if std::time::Instant::now() >= until {
+                    skyward_sys::kmsg(&format!("the service directory still does not know {name} described"))?;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        skyward_sys::kmsg("the service directory knows every name it was told of")?;
     }
     // The bundle the installed system was built against may not open: its
     // payload is read through a loop device, and a phone that will not read it
@@ -710,6 +727,11 @@ const INSTALLED_CPP: &str = "/mnt/system/system/lib64/libc++.so";
 /// How long logd may take to say it is ready once started.
 #[cfg(target_os = "android")]
 const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long the service directory may take to know the descriptions the
+/// recovery just wrote.
+#[cfg(target_os = "android")]
+const DIRECTORY_KNOWS: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Give the recovery's own logd the libraries of the installed system it
 /// loads, and start it at once rather than on init's next try, so that it
