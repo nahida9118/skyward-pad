@@ -1011,6 +1011,12 @@ pub mod kms {
         /// switches do.
         fn to_fastest(&self) -> Result<()> {
             let Some(fastest) = self.fastest else { return Ok(()) };
+            // TEMPORARY, while the display is under question: a phone told to
+            // let the commits through keeps the mode it came up in, because
+            // the switch to the fastest is the last thing before the death.
+            if !probe::plain() {
+                return Ok(());
+            }
             let mut req = atomic::AtomicModeReq::new();
             req.add_property(self.crtc, self.mode_id, fastest);
             if let Some((id, setup)) = self.spr {
