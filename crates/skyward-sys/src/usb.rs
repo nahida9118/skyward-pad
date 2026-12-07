@@ -27,6 +27,48 @@ pub fn set_mtp(on: bool) {
     MTP.store(on, Ordering::Relaxed);
 }
 
+/// When the watchdog last looked, so it looks once in a while and not once a
+/// frame.
+static CHECKED: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+/// Whether the last failure has been told already.
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Whether a cable is in at all: without one the port cannot be built, and
+/// trying would hold the page for the whole timeout every time.
+fn cable_is_in() -> bool {
+    fs::read_dir("/sys/class/power_supply")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| fs::read_to_string(entry.path().join("online")).is_ok_and(|value| value.trim() == "1"))
+}
+
+/// Look at the port, and build it again where the phone has taken it away.
+pub fn keep_armed(timeout: Duration) {
+    let Ok(mut checked) = CHECKED.lock() else { return };
+    if checked.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+        return;
+    }
+    *checked = Some(Instant::now());
+    // The property can say `adb` while the gadget is off the controller, so
+    // the gadget's own word is asked as well.
+    let bound = fs::read_to_string(format!("{GADGET}/UDC")).unwrap_or_default();
+    if !bound.trim().is_empty() && prop("sys.usb.state").as_deref() == Some(resting()) {
+        return;
+    }
+    if !cable_is_in() {
+        return;
+    }
+    match switch(resting(), timeout) {
+        Ok(()) => TOLD.store(false, Ordering::Relaxed),
+        Err(error) => {
+            if !TOLD.swap(true, Ordering::Relaxed) {
+                let _ = crate::kmsg(&format!("the port did not come back: {error:#}"));
+            }
+        }
+    }
+}
+
 /// Where the recovery's init built the phone's USB gadget, and the one
 /// configuration it has.
 const GADGET: &str = "/config/usb_gadget/g1";

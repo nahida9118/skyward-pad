@@ -1686,6 +1686,9 @@ impl<'a> Pages<'a> {
         }
         let mut drive_told = None;
         if self.drive_at.elapsed().as_secs() >= 1 {
+            if self.app.screen() != Screen::Fastboot {
+                skyward_sys::usb::keep_armed(USB_TIMEOUT);
+            }
             drive_told = look_for_drive(&mut self.plugged, &mut self.seen)?;
             self.drive_at = Instant::now();
         }

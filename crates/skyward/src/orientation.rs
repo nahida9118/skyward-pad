@@ -125,7 +125,10 @@ impl Sensor {
         match result {
             Ok(direction) => direction,
             Err(error) => {
-                eprintln!("orientation sensor: {error:#}; retry in 5 seconds");
+                // logd is not running in this recovery: a line on stderr
+                // would go nowhere, and "did not turn" would read the same as
+                // "no sensor".
+                let _ = skyward_sys::kmsg(&format!("orientation sensor: {error:#}; retry in 5 seconds"));
                 self.connection = None;
                 self.gravity = Gravity::default();
                 self.retry_at = now.saturating_add(5000);
