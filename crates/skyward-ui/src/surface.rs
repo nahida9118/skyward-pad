@@ -379,7 +379,7 @@ pub mod kms {
     /// How often a frame goes into the buffer the panel reads where nothing
     /// is committed to pace the loop. Thirty times a second keeps the phone
     /// cool and still reads as smooth.
-    const PLAIN_PACE: std::time::Duration = std::time::Duration::from_millis(33);
+    const PLAIN_PACE: std::time::Duration = std::time::Duration::from_micros(16667);
 
     struct Card(File);
 
@@ -693,7 +693,22 @@ pub mod kms {
     }
 
     impl KmsSurface {
+        /// The page is drawn at this many tenths of the panel's size, and the
+        /// display processor scales each strip up to the strip it covers.
+        const RENDER_TENTHS: u32 = 8;
+
         pub fn open(path: &str) -> Result<Self> {
+            // What a frame costs is drawing it, and that goes with the area
+            // drawn; the display processor's scaling costs the CPU nothing.
+            // Where the display refuses to scale a plane's source, the page is
+            // drawn at the panel's own size, as it was.
+            match Self::open_at(path, Self::RENDER_TENTHS) {
+                Ok(surface) => Ok(surface),
+                Err(scaled) => Self::open_at(path, 10).map_err(|_| scaled),
+            }
+        }
+
+        fn open_at(path: &str, tenths: u32) -> Result<Self> {
             let card = open_card(path)?;
             let res = card.resource_handles().context("read KMS resources")?;
 
@@ -765,6 +780,14 @@ pub mod kms {
             if w % layout.mixers != 0 {
                 return Err(anyhow!("{w} pixels do not split into {strips} strips"));
             }
+            // The page is drawn at `tenths` of the panel's size, in whole
+            // pixels and whole strips, each strip's source scaled up to the
+            // strip it covers.
+            let strip_r = (w / layout.mixers) * tenths / 10;
+            let (rw, rh) = (strip_r * layout.mixers, h * tenths / 10);
+            if strip_r == 0 || rh == 0 {
+                return Err(anyhow!("{w}x{h} cannot be drawn at {tenths} tenths"));
+            }
 
             // Primary planes that can drive the CRTC, those already on it
             // first so the boot splash's planes are reused; planes on the
@@ -807,9 +830,9 @@ pub mod kms {
             ));
 
             let make = || -> Result<Buf> {
-                let db = card.create_dumb_buffer((w, h), fourcc, 32).context("create dumb buffer")?;
+                let db = card.create_dumb_buffer((rw, rh), fourcc, 32).context("create dumb buffer")?;
                 let fb = card.add_planar_framebuffer(&Planar(&db), FbCmd2Flags::empty()).context("add framebuffer")?;
-                let len = buffer::Buffer::pitch(&db) as usize * h as usize;
+                let len = buffer::Buffer::pitch(&db) as usize * rh as usize;
                 let offset = drm_ffi::mode::dumbbuffer::map(card.as_fd(), buffer::Buffer::handle(&db).into(), 0, 0).context("map dumb buffer")?.offset;
                 let fd = card.as_fd().as_raw_fd();
                 let map = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, offset as libc::off_t) };
@@ -823,9 +846,9 @@ pub mod kms {
             let split = probe::mode() == "splitfb";
             let strips_mode = probe::mode() == "strips";
             let make_strip = || -> Result<Buf> {
-                let db = card.create_dumb_buffer((w / layout.mixers, h), fourcc, 32).context("create dumb buffer")?;
+                let db = card.create_dumb_buffer((rw / layout.mixers, rh), fourcc, 32).context("create dumb buffer")?;
                 let fb = card.add_planar_framebuffer(&Planar(&db), FbCmd2Flags::empty()).context("add framebuffer")?;
-                let len = buffer::Buffer::pitch(&db) as usize * h as usize;
+                let len = buffer::Buffer::pitch(&db) as usize * rh as usize;
                 let offset = drm_ffi::mode::dumbbuffer::map(card.as_fd(), buffer::Buffer::handle(&db).into(), 0, 0).context("map dumb buffer")?.offset;
                 let fd = card.as_fd().as_raw_fd();
                 let map = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, offset as libc::off_t) };
@@ -904,16 +927,17 @@ pub mod kms {
             let mut planes = Vec::new();
             for (i, (plane, _, props, _)) in candidates.iter().enumerate() {
                 let x = strip * i as u32;
+                let xr = strip_r * i as u32;
                 let fb_prop = props.handle("FB_ID")?;
                 let crtc_prop = props.handle("CRTC_ID")?;
                 let fb = bufs[if split || strips_mode { i } else { 0 }].fb;
-                let src_x = if strips_mode { 0 } else { x };
+                let src_x = if strips_mode { 0 } else { xr };
                 req.add_property(*plane, fb_prop, property::Value::Framebuffer(Some(fb)));
                 req.add_property(*plane, crtc_prop, property::Value::CRTC(Some(crtc)));
                 req.add_property(*plane, props.handle("SRC_X")?, property::Value::UnsignedRange((src_x as u64) << 16));
                 req.add_property(*plane, props.handle("SRC_Y")?, property::Value::UnsignedRange(0));
-                req.add_property(*plane, props.handle("SRC_W")?, property::Value::UnsignedRange((strip as u64) << 16));
-                req.add_property(*plane, props.handle("SRC_H")?, property::Value::UnsignedRange((h as u64) << 16));
+                req.add_property(*plane, props.handle("SRC_W")?, property::Value::UnsignedRange((strip_r as u64) << 16));
+                req.add_property(*plane, props.handle("SRC_H")?, property::Value::UnsignedRange((rh as u64) << 16));
                 req.add_property(*plane, props.handle("CRTC_X")?, property::Value::SignedRange(x as i64));
                 req.add_property(*plane, props.handle("CRTC_Y")?, property::Value::SignedRange(0));
                 req.add_property(*plane, props.handle("CRTC_W")?, property::Value::UnsignedRange(strip as u64));
@@ -932,7 +956,7 @@ pub mod kms {
 
             let ids: Vec<u32> = planes.iter().map(|p| u32::from(p.0)).collect();
             let summary = format!(
-                "{:?} connector {} mode {:?} {w}x{h} {} Hz, crtc {}, planes {ids:?} {:?}{}",
+                "{:?} connector {} mode {:?} {w}x{h} {} Hz, drawn at {rw}x{rh}, crtc {}, planes {ids:?} {:?}{}",
                 conn.interface(),
                 u32::from(conn.handle()),
                 mode.name(),
@@ -966,8 +990,8 @@ pub mod kms {
                 lp,
                 power: Power::On,
                 slow: false,
-                w,
-                h,
+                w: rw,
+                h: rh,
                 order,
                 summary,
             };
@@ -1174,11 +1198,15 @@ pub mod kms {
                 static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let origin = *ORIGIN.get_or_init(std::time::Instant::now);
                 let now = origin.elapsed().as_micros() as u64;
-                let last = LAST.swap(now, std::sync::atomic::Ordering::Relaxed);
+                let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
                 let pace = PLAIN_PACE.as_micros() as u64;
                 if last != 0 && now > last && now - last < pace {
                     std::thread::sleep(std::time::Duration::from_micros(pace - (now - last)));
                 }
+                // Counted from after the wait: counted from before it, the
+                // wait was counted again by the frame after, and frames
+                // settled at half a pace more than a frame takes.
+                LAST.store(origin.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
                 static METERED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let counted = METERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if counted % 30 == 0 {
