@@ -66,14 +66,62 @@ pub struct Tablet {
     hits: Vec<(Rect, Screen)>,
     gesture: Gesture,
     cached: Option<SidebarKey>,
+    /// Whether the sidebar below the rows the status bar is drawn over is on
+    /// the frame as it was last drawn: left alone, it is not put again.
+    laid: bool,
+}
+
+/// Put the panes on a frame they tile, as they stand: the detail pane from
+/// the sidebar's width on, and the sidebar down to row `top` — the rows of it
+/// the status bar is drawn over again on every frame. Every pixel of both is
+/// opaque, and the frame's rows are cut in four, a band written on each
+/// thread.
+fn put_panes(out: &mut Canvas, sidebar: &Canvas, detail: &Canvas, top: u32) {
+    assert!(out.whole() && sidebar.whole() && detail.whole(), "panes are put whole on a whole frame");
+    assert!(sidebar.w + detail.w == out.w, "the panes are as wide as the frame");
+    assert!(sidebar.h == out.h && detail.h == out.h, "the panes are as tall as the frame");
+    let (row, n) = (out.w as usize * 4, out.h as usize);
+    let (at, dw) = (sidebar.w as usize * 4, detail.w as usize * 4);
+    // The rows of the sidebar to put: what lies under them on the frame is the
+    // sidebar already, where it was not drawn again.
+    let down = (top as usize).min(n);
+    let threads = 4usize.min(n.max(1));
+    let band = n.div_ceil(threads);
+    std::thread::scope(|s| {
+        let mut rest = &mut out.data[..];
+        let mut r0 = 0;
+        while r0 < n {
+            let rows = band.min(n - r0);
+            let (mine, tail) = rest.split_at_mut(rows * row);
+            rest = tail;
+            let left = &sidebar.data[r0 * at..(r0 + rows) * at];
+            let right = &detail.data[r0 * dw..(r0 + rows) * dw];
+            s.spawn(move || {
+                for k in 0..rows {
+                    let line = &mut mine[k * row..(k + 1) * row];
+                    if r0 + k < down {
+                        line[..at].copy_from_slice(&left[k * at..(k + 1) * at]);
+                    }
+                    line[at..at + dw].copy_from_slice(&right[k * dw..(k + 1) * dw]);
+                }
+            });
+            r0 += rows;
+        }
+    });
 }
 
 impl Tablet {
+    /// Let the panes be put on the frame again, its sidebar having been
+    /// covered or wiped by something other than the page.
+    pub fn forget(&mut self) {
+        self.laid = false;
+    }
+
     pub fn new(width: u32, detail_width: u32, height: u32, dp: f32) -> Self {
         Self {
             detail: Canvas::new(detail_width, height), sidebar: Canvas::new(width, height),
             width, height, dp, scroll: 0.0, max_scroll: 0.0, hits: Vec::new(),
-            gesture: Gesture::Idle, cached: None,
+            gesture: Gesture::Idle, cached: None, laid: false,
         }
     }
 
@@ -91,9 +139,10 @@ impl Tablet {
         };
         let key = SidebarKey { dark: app.state.dark, lang: app.state.lang, selected, wlan, systems,
             scroll: self.scroll.round() as u32, pressed };
-        if self.cached != Some(key) {
-            let t = if app.state.dark { Theme::dark(self.width, self.height, self.dp) }
-                else { Theme::light(self.width, self.height, self.dp) };
+        let t = if app.state.dark { Theme::dark(self.width, self.height, self.dp) }
+            else { Theme::light(self.width, self.height, self.dp) };
+        let redrawn = self.cached != Some(key);
+        if redrawn {
             let (c, d) = (&mut self.sidebar, self.dp);
             c.clear(t.pal.bg);
             c.text_top(&f.title, "Skyward", 28.0*d, 94.0*d, 30.0*d, t.pal.text, None);
@@ -181,9 +230,24 @@ impl Tablet {
             && self.detail.h == out.h;
         if !covered {
             out.clear(Rgba::rgb(0, 0, 0));
+            // Nothing of the frame before it is left: the sidebar goes on
+            // whole again.
+            self.laid = false;
         }
-        out.lay(&self.sidebar, 0, 0, 1.0);
-        out.lay(&self.detail, self.width as i32, 0, 1.0);
+        // The status bar is drawn over the sidebar's top rows on every
+        // frame, so those are put again; a sidebar that was not drawn again is
+        // what the frame holds below them.
+        let top = match self.laid && !redrawn {
+            true => widgets::bar_bottom(&t).ceil() as u32 + 1,
+            false => out.h,
+        };
+        if self.sidebar.h == out.h && self.detail.h == out.h && self.width + self.detail.w == out.w {
+            put_panes(out, &self.sidebar, &self.detail, top);
+        } else {
+            out.lay(&self.sidebar, 0, 0, 1.0);
+            out.lay(&self.detail, self.width as i32, 0, 1.0);
+        }
+        self.laid = true;
     }
 
     #[cfg(test)]

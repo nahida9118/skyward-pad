@@ -1869,6 +1869,8 @@ impl<'a> Pages<'a> {
             // to 0 and the display off, so an OLED that floors the backlight
             // above zero rather than cutting it shows nothing as it goes off.
             self.screen.data.fill(0);
+            // The frame is wiped: its sidebar goes on again whole.
+            self.app.forget_panes();
             present(&mut self.surface, &self.screen, self.rotation, &mut self.native)?;
             self.surface.settle()?;
             self.blanked = true;

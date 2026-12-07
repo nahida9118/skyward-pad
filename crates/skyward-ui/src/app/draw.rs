@@ -167,6 +167,14 @@ impl App {
     /// Draw what the panel shows now: the page, the charging screen over it
     /// while a cable has just gone in, both as dark as the content stands
     /// as the panel goes off or comes up.
+    /// Let the panes be put on the frame again, its sidebar having been
+    /// covered or wiped by something other than the page.
+    pub fn forget_panes(&mut self) {
+        if let Some(t) = self.tablet.as_mut() {
+            t.forget();
+        }
+    }
+
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         let page_at = std::time::Instant::now();
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
@@ -197,10 +205,24 @@ impl App {
         }
         if charge > 0.0 {
             self.compose_charging(out, f, info, charge, now);
+            // The charging screen lies over the sidebar: it goes on again
+            // under it.
+            if let Some(t) = self.tablet.as_mut() {
+                t.forget();
+            }
         }
         let page_us = page_at.elapsed().as_micros() as u64;
         let dim_at = std::time::Instant::now();
-        out.dim(self.curtain.level(now));
+        let level = self.curtain.level(now);
+        let keep = (level.clamp(0.0, 1.0) * 256.0).round() as u32;
+        if keep > 0 && keep < 256 {
+            // The frame is darkened whole, the sidebar on it with the page:
+            // it is not the sidebar drawn any more.
+            if let Some(t) = self.tablet.as_mut() {
+                t.forget();
+            }
+        }
+        out.dim(level);
         let dim_us = dim_at.elapsed().as_micros() as u64;
         static METERED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         if METERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 30 == 0 {
