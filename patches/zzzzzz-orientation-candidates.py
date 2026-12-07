@@ -173,6 +173,11 @@ def once(old: str, new: str, what: str) -> None:
 
 
 def main() -> None:
+    # A later patch paces the sends and rewrites what this one wrote into
+    # them: once that is in, there is nothing here left to do.
+    if "pending: Vec<[u64; 2]>" in PATH.read_text():
+        print("zzzzzz-orientation-candidates: the pacing patch has taken over")
+        return
     if "candidates: Vec<[u64; 2]>" in PATH.read_text():
         print("zzzzzz-orientation-candidates: struct: already there")
     else:
