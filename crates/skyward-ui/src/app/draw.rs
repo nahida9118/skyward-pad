@@ -172,12 +172,25 @@ impl App {
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
         if charge < 1.0 {
             if let Some(mut tablet) = self.tablet.take() {
+                let page_at = std::time::Instant::now();
                 self.compose_page(&mut tablet.detail, f, info, clock, now);
+                let page_us = page_at.elapsed().as_micros() as u64;
+                let paint_at = std::time::Instant::now();
                 tablet.paint(out, f, self);
+                let paint_us = paint_at.elapsed().as_micros() as u64;
+                let bar_at = std::time::Instant::now();
                 let mut t = self.theme();
                 t.m.w = out.w;
                 widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
+                let bar_us = bar_at.elapsed().as_micros() as u64;
                 self.tablet = Some(tablet);
+                static PARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                if PARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 30 == 0 {
+                    crate::surface::kms::said(&format!(
+                        "meter: parts page {} us, paint {} us, bar {} us",
+                        page_us, paint_us, bar_us
+                    ));
+                }
             } else {
                 self.compose_page(out, f, info, clock, now);
             }

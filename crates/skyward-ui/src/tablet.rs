@@ -173,7 +173,15 @@ impl Tablet {
             }
             self.cached = Some(key);
         }
-        out.clear(Rgba::rgb(0, 0, 0));
+        // As tall as the panel, and side by side as wide as it: the two panes
+        // claim every pixel, so nothing of the frame before can show through
+        // and the clear would be a whole panel written for nothing.
+        let covered = self.width + self.detail.w == out.w
+            && self.sidebar.h == out.h
+            && self.detail.h == out.h;
+        if !covered {
+            out.clear(Rgba::rgb(0, 0, 0));
+        }
         out.lay(&self.sidebar, 0, 0, 1.0);
         out.lay(&self.detail, self.width as i32, 0, 1.0);
     }
