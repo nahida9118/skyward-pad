@@ -19,12 +19,15 @@ PATH = pathlib.Path("crates/skyward/src/services.rs")
 
 
 def replace_once(text: str, old: str, new: str, what: str) -> str:
-    if old in text:
-        print(f"zz-ready-bails-when-left: {what}: applied")
-        return text.replace(old, new, 1)
+    # The new text first: the old one is an anchor a longer text may contain,
+    # so on a tree that already has the change it would match again and the
+    # change would be written a second time.
     if new in text:
         print(f"zz-ready-bails-when-left: {what}: already there")
         return text
+    if old in text:
+        print(f"zz-ready-bails-when-left: {what}: applied")
+        return text.replace(old, new, 1)
     sys.exit(f"zz-ready-bails-when-left: {what}: neither text found in {PATH}")
 
 
