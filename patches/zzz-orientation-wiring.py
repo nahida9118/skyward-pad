@@ -154,6 +154,11 @@ def once(old: str, new: str, what: str) -> None:
 
 
 def main() -> None:
+    # A later patch may have taken the whole reply apart: then the pieces
+    # this one would write are already gone and there is nothing left to do.
+    if "candidates: Vec<[u64; 2]>" in PATH.read_text():
+        print("zzz-orientation-wiring: the reply is already taken apart")
+        return
     # The imports go in as one block; a later patch that adds a line among
     # the statics would break that block apart, so the statics themselves
     # say whether it is in already.
