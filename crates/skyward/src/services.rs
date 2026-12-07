@@ -23,6 +23,11 @@ use std::time::{Duration, Instant};
 /// before it is started again.
 const RESTART_DELAY: Duration = Duration::from_secs(1);
 
+/// How many times a program that ends within [`RESTART_DELAY`] of starting is
+/// started again before it is left ended: one whose hardware never comes up
+/// would otherwise be started once a second for as long as the recovery lives.
+const RESTARTS_AT_ONCE: u32 = 3;
+
 /// How long a program gets to become what it says it will be.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const READY_POLL: Duration = Duration::from_millis(100);
@@ -83,7 +88,12 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
         let waiting = s.clone();
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
         thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread")?;
-        ready(&waiting)?;
+        // A program that never becomes what it says it will be is said so in
+        // the log and left holding up nothing: as init starts the ones after
+        // it, so does this.
+        if let Err(error) = ready(&waiting) {
+            skyward_sys::kmsg(&format!("{error:#}"))?;
+        }
     }
     Ok(())
 }
@@ -427,6 +437,7 @@ fn ready(s: &Service) -> Result<()> {
 }
 
 fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
+    let mut at_once = 0u32;
     loop {
         let started = Instant::now();
         let ended = match running(&s.path) {
@@ -439,7 +450,19 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
         };
         let _ = skyward_sys::kmsg(&line);
         if started.elapsed() < RESTART_DELAY {
+            at_once += 1;
+            if at_once >= RESTARTS_AT_ONCE {
+                let _ = skyward_sys::kmsg(&format!(
+                    "{}: ended at once {RESTARTS_AT_ONCE} times; leaving it ended",
+                    s.path
+                ));
+                loop {
+                    thread::park();
+                }
+            }
             thread::sleep(RESTART_DELAY);
+        } else {
+            at_once = 0;
         }
     }
 }
