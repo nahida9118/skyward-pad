@@ -49,8 +49,9 @@ BLOCK = """[logd]
 libraries = []
 
 """
-# 认自己插过的块，而不是认 "[logd]\nlibraries"：注释挡在中间，那个判据
-y# 永不会命中，于是补丁跑第二次就插出第二个 [logd]，构建卡在 duplicate key。
+# 认自己插过的块（那句中文注释只出现在这个块里），而不是认
+# "[logd]\nlibraries"：注释挡在中间，那个判据永远不会命中，于是补丁跑
+# 第二次就插出第二个 [logd]，构建卡在 duplicate key。
 if "原厂 recovery 的 ramdisk 自带" in text:
     print(f"{CONFIG}: logd already on")
 else:
