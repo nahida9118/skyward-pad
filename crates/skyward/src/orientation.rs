@@ -18,6 +18,9 @@ static TOLD_SERVICE: AtomicBool = AtomicBool::new(false);
 static TOLD_NAMES: AtomicBool = AtomicBool::new(false);
 static TOLD_REJECTED: AtomicBool = AtomicBool::new(false);
 static TOLD_SUBSCRIBED: AtomicBool = AtomicBool::new(false);
+/// How many events have arrived: the first few are written out, the rest are
+/// not, or the log would fill.
+static EVENTS: AtomicUsize = AtomicUsize::new(0);
 static TOLD_SAMPLE: AtomicBool = AtomicBool::new(false);
 static TOLD_NOUID: AtomicBool = AtomicBool::new(false);
 static TOLD_OTHER: AtomicBool = AtomicBool::new(false);
@@ -258,12 +261,13 @@ impl Connection {
                     if told(&TOLD_SERVICE) {
                         let _ = skyward_sys::kmsg(&format!("SSC answers at node {} port {}", words[3], words[4]));
                     }
-                    // No data type, no updates, not narrowed to a default:
-                    // the whole list comes back, and shows how this
-                    // processor lays a SUID reply out.
+                    // No data type and no updates, but narrowed to the
+                    // default set: the ten that came back without it carried
+                    // no accelerometer, and the default set is the one the
+                    // framework would use for turning the screen.
                     let mut query = Vec::new();
                     bytes(&mut query, 1, b"");
-                    query.extend_from_slice(&[0x10, 0, 0x18, 0]);
+                    query.extend_from_slice(&[0x10, 0, 0x18, 1]);
                     self.request(LOOKUP, 512, &query)?;
                 }
                 continue;
@@ -274,13 +278,39 @@ impl Connection {
                     let _ = skyward_sys::kmsg(&format!("SSC says {message}: {}", hex(payload)));
                 }
                 if uid == LOOKUP && message == 768 && self.sensor.is_none() {
-                    // Enumerating leaves the data type empty, so these replies
-                    // carry the identity and nothing else: there is no word to
-                    // match on. Every pair that parses is a candidate, and it
-                    // is listened to; the samples then say which one feels
-                    // gravity, and only that one is kept from then on.
                     let fields = fields(payload)?;
                     let seen = SEEN.fetch_add(1, Ordering::Relaxed);
+                    // A reply that names the sensor and carries its identity
+                    // at once leaves nothing to guess.
+                    let mut named = false;
+                    let mut beside = None;
+                    for &(_, wire, value) in fields.iter() {
+                        if wire != 2 { continue; }
+                        if value == b"accel" { named = true; continue; }
+                        if beside.is_none() { beside = sensor_uid(value).ok(); }
+                    }
+                    if named {
+                        let names: Vec<_> = fields.iter()
+                            .filter(|&&(_, wire, _)| wire == 2)
+                            .map(|&(_, _, value)| String::from_utf8_lossy(value).into_owned())
+                            .collect();
+                        match beside {
+                            Some(uid) => {
+                                self.sensor = Some(uid);
+                                let _ = skyward_sys::kmsg(&format!(
+                                    "SSC names it {names:?} and picks {:#018x}:{:#018x}", uid[0], uid[1]));
+                                let mut config = vec![0x0d]; // sns_std_sensor_config.sample_rate
+                                config.extend_from_slice(&10f32.to_le_bytes());
+                                self.request(uid, 513, &config)?;
+                                continue;
+                            }
+                            None => {
+                                if told(&TOLD_NOUID) {
+                                    let _ = skyward_sys::kmsg(&format!("SSC names it {names:?} but sends no identity with it"));
+                                }
+                            }
+                        }
+                    }
                     let mut taken = 0;
                     for &(tag, wire, value) in fields.iter() {
                         if wire != 2 { continue; }
@@ -301,10 +331,21 @@ impl Connection {
                     if seen == 12 && told(&TOLD_NAMES) {
                         let _ = skyward_sys::kmsg(&format!("SSC has {} sensors", self.candidates.len()));
                     }
-                } else if message == 1025 && (self.sensor == Some(uid) || self.candidates.contains(&uid)) {
+                } else if message == 1025 {
+                    // Anything that arrives is written out for the first few,
+                    // so "no samples" and "samples that cannot be read" stop
+                    // looking the same.
+                    let sample = acceleration(payload);
+                    let arrived = EVENTS.fetch_add(1, Ordering::Relaxed);
+                    if arrived < 3 {
+                        let _ = skyward_sys::kmsg(&format!(
+                            "SSC event {arrived} {:#018x}:{:#018x} {} {:?}",
+                            uid[0], uid[1], hex(payload), sample.as_ref().err().map(|e| format!("{e:#}"))));
+                    }
+                    if !(self.sensor == Some(uid) || self.candidates.contains(&uid)) { continue; }
                     // Only three axes are a motion sensor; a one-axis event is
                     // skipped rather than taken as the end of the talk.
-                    let Ok(sample) = acceleration(payload) else { continue };
+                    let Ok(sample) = sample else { continue };
                     let magnitude = (sample[0]*sample[0] + sample[1]*sample[1] + sample[2]*sample[2]).sqrt();
                     match self.sensor {
                         // m/s² as Android reports it, or g if this
