@@ -118,7 +118,10 @@ def once(old: str, new: str, what: str) -> None:
 def main() -> None:
     once(OLD_STATIC, NEW_STATIC, "statics")
     once(HEX_ANCHOR, HEX, "hex")
-    once(OLD_LOOP, NEW_LOOP, "loop")
+    if "SSC suid {seen}" in PATH.read_text():
+        print("zzzz-orientation-hex: loop: already there")
+    else:
+        once(OLD_LOOP, NEW_LOOP, "loop")
     once(OLD_WORD, NEW_WORD, "word")
 
 

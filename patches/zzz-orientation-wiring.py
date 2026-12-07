@@ -164,7 +164,7 @@ def main() -> None:
     once(HELPER_ANCHOR, HELPER, "helper")
     once(OLD_MOUNT, NEW_MOUNT, "mount")
     once(OLD_SERVICE, NEW_SERVICE, "service")
-    if "SSC report: {}" in PATH.read_text():
+    if "SSC report: {}" in PATH.read_text() or "SSC suid {seen}" in PATH.read_text():
         print("zzz-orientation-wiring: names: already there")
     else:
         once(OLD_NAMES, NEW_NAMES, "names")
