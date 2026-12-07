@@ -1,0 +1,48 @@
+name: Apply patches
+
+# The scripts in patches/ change sources and the configuration a build uses.
+# A push made with the workflow's own token does not start workflows, so this
+# run starts the build itself once its own push is done.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["caihong"]
+    paths:
+      - "patches/**"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    name: Apply the patches and start the build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: caihong
+      # Every script is its own guard: one already applied says so and
+      # changes nothing, so the whole folder may be run on any commit.
+      - name: Apply them in order
+        run: |
+          for patch in patches/*.py; do
+            echo "== $patch"
+            python3 "$patch"
+          done
+      - name: Commit and push
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "nothing to apply"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Apply the patches in patches/"
+            git push origin HEAD:caihong
+            git log --oneline -1
+          fi
+      - name: Start the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run caihong.yml --ref caihong
