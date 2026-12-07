@@ -44,7 +44,16 @@ fn methods_of(sdk: u32) -> Methods {
 /// The recovery's own version, which its property files give.
 const SDK: &str = "ro.build.version.sdk";
 
+/// The number the directory was built as, where the recovery has the phone's
+/// own system's directory take over from its own: the phone's hardware
+/// services are that system's, and number their methods as it does.
+pub const SDK_DIRECTORY: &str = "skyward.directory.sdk";
+
 fn methods() -> Result<Methods> {
+    let told = skyward_sys::prop(SDK_DIRECTORY).unwrap_or_default();
+    if !told.is_empty() {
+        return Ok(methods_of(told.parse().with_context(|| format!("{SDK_DIRECTORY} is {told:?}"))?));
+    }
     let sdk = skyward_sys::prop(SDK).with_context(|| format!("the recovery says no {SDK}"))?;
     Ok(methods_of(sdk.parse().with_context(|| format!("{SDK} is {sdk:?}"))?))
 }
