@@ -702,6 +702,11 @@ const INSTALLED_LOGD: &str = "/mnt/system/system/bin/logd";
 #[cfg(target_os = "android")]
 const INSTALLED_LIBRARIES: [&str; 2] = ["/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
 
+/// The libc++ of the installed system, which carries the symbol the programs
+/// built against it ask for and the recovery's own may not.
+#[cfg(target_os = "android")]
+const INSTALLED_CPP: &str = "/mnt/system/system/lib64/libc++.so";
+
 /// How long logd may take to say it is ready once started.
 #[cfg(target_os = "android")]
 const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -737,6 +742,14 @@ fn start_logd(logd: &skyward_config::Logd) -> Result<()> {
     }
     for library in &logd.libraries {
         services::place(Path::new(library), Path::new(RECOVERY_LIBRARIES))?;
+    }
+    // init starts logd itself, and hands it the loader's own folders and no
+    // others, so the libc++ the installed system's logd was built against has
+    // to be in the recovery's own folder for the loader to find the symbol it
+    // asks for.
+    let newer = Path::new(INSTALLED_CPP);
+    if newer.is_file() {
+        services::place(newer, Path::new(RECOVERY_LIBRARIES)).with_context(|| format!("put {} where logd's loader looks", newer.display()))?;
     }
     skyward_sys::set_prop("ctl.start", "logd")?;
     skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)?;
