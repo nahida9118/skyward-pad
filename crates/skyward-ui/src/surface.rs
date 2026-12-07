@@ -12,6 +12,9 @@ pub trait Surface {
     fn present(&mut self, canvas: &Canvas) -> Result<()>;
     /// Wait until the frame presented last is on the panel.
     fn settle(&mut self) -> Result<()>;
+    /// The part of the frame the panel already holds, so that it is not
+    /// written again: columns `0..left`, from row `top` down.
+    fn hold(&mut self, _left: u32, _top: u32) {}
 }
 
 /// How Qualcomm's display driver drives a mode, from the text of the
@@ -655,6 +658,11 @@ pub mod kms {
         Off,
     }
 
+    /// The part of the frame the panel already holds: columns `0..left`, from
+    /// row `top` down, as the last frame that said so left it.
+    static HELD_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static HELD_TOP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
     pub struct KmsSurface {
         card: Card,
         bufs: Vec<Buf>,
@@ -1116,6 +1124,11 @@ pub mod kms {
     }
 
     impl Surface for KmsSurface {
+        fn hold(&mut self, left: u32, top: u32) {
+            HELD_LEFT.store(left, std::sync::atomic::Ordering::Relaxed);
+            HELD_TOP.store(top, std::sync::atomic::Ordering::Relaxed);
+        }
+
         fn size(&self) -> (u32, u32) {
             (self.w, self.h)
         }
@@ -1177,18 +1190,39 @@ pub mod kms {
                 let buf = &self.bufs[if split { n } else { pick }];
                 let pitch = buffer::Buffer::pitch(&buf.db) as usize;
                 let dst = unsafe { std::slice::from_raw_parts_mut(buf.map, buf.len) };
-                for y in 0..self.h as usize {
-                    let src = &canvas.data[y * row..(y + 1) * row];
-                    let out = &mut dst[y * pitch..y * pitch + row];
-                    match order {
-                        Order::Rgba => out.copy_from_slice(src),
-                        Order::Bgra => {
-                            for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
-                                *o = [s[2], s[1], s[0], s[3]];
+                // The part of the frame the panel holds already is left as it
+                // is, and the rest goes out in two halves, a thread's and its
+                // own.
+                let (held_cols, held_rows) = match probe::plain() {
+                    true => (
+                        (HELD_LEFT.load(std::sync::atomic::Ordering::Relaxed) as usize * 4).min(row),
+                        HELD_TOP.load(std::sync::atomic::Ordering::Relaxed) as usize,
+                    ),
+                    false => (0, 0),
+                };
+                let put = |dst: &mut [u8], r0: usize, rows: usize| {
+                    for k in 0..rows {
+                        let y = r0 + k;
+                        let from = if y >= held_rows { held_cols } else { 0 };
+                        let src = &canvas.data[y * row + from..(y + 1) * row];
+                        let out = &mut dst[k * pitch + from..k * pitch + row];
+                        match order {
+                            Order::Rgba => out.copy_from_slice(src),
+                            Order::Bgra => {
+                                for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                                    *o = [s[2], s[1], s[0], s[3]];
+                                }
                             }
                         }
                     }
-                }
+                };
+                let all = self.h as usize;
+                let half = all / 2;
+                let (low, high) = dst.split_at_mut(half * pitch);
+                std::thread::scope(|s| {
+                    s.spawn(move || put(high, half, all - half));
+                    put(low, 0, half);
+                });
             }
             }
             let copy_us = copy_start.elapsed().as_micros() as u64;

@@ -69,6 +69,9 @@ pub struct Tablet {
     /// Whether the sidebar below the rows the status bar is drawn over is on
     /// the frame as it was last drawn: left alone, it is not put again.
     laid: bool,
+    /// The part of the frame left as the panel already holds it: the columns
+    /// of the sidebar, from the rows the status bar is drawn over down.
+    held: (u32, u32),
 }
 
 /// Put the panes on a frame they tile, as they stand: the detail pane from
@@ -115,13 +118,21 @@ impl Tablet {
     /// covered or wiped by something other than the page.
     pub fn forget(&mut self) {
         self.laid = false;
+        self.held = (0, 0);
+    }
+
+    /// The part of the frame the panel holds already, which the present leaves
+    /// alone: the columns of the sidebar, from the rows the status bar is drawn
+    /// over down.
+    pub fn held(&self) -> (u32, u32) {
+        self.held
     }
 
     pub fn new(width: u32, detail_width: u32, height: u32, dp: f32) -> Self {
         Self {
             detail: Canvas::new(detail_width, height), sidebar: Canvas::new(width, height),
             width, height, dp, scroll: 0.0, max_scroll: 0.0, hits: Vec::new(),
-            gesture: Gesture::Idle, cached: None, laid: false,
+            gesture: Gesture::Idle, cached: None, laid: false, held: (0, 0),
         }
     }
 
@@ -247,6 +258,7 @@ impl Tablet {
             out.lay(&self.sidebar, 0, 0, 1.0);
             out.lay(&self.detail, self.width as i32, 0, 1.0);
         }
+        self.held = if top < out.h { (self.width, top) } else { (0, 0) };
         self.laid = true;
     }
 

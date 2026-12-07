@@ -1834,20 +1834,26 @@ impl<'a> Pages<'a> {
                     let (w, h) = self.surface.size();
                     let out = self.turn_canvas.get_or_insert_with(|| Canvas::new(w, h));
                     turn.paint(out, self.app.theme().pal.bg, now);
+                    self.surface.hold(0, 0);
                     self.surface.present(out)?;
                 } else {
                     let composed = Instant::now();
                     self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
                     compose_us = composed.elapsed().as_micros() as u64;
+                    let (hold_left, hold_top) = self.app.held();
+                    self.surface.hold(hold_left, hold_top);
+                    let presenting = Instant::now();
                     present(&mut self.surface, &self.screen, self.rotation, &mut self.native)?;
+                    let present_us = presenting.elapsed().as_micros() as u64;
                     // What drawing the page cost, where the frame's other meter
                     // lines go: that log takes the line and never fails a frame.
                     static COMPOSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                     let counted = COMPOSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if counted % 30 == 0 {
                         skyward_ui::surface::kms::said(&format!(
-                            "meter: compose {} us, whole frame {} ms",
+                            "meter: compose {} us, present {} us, whole frame {} ms",
                             compose_us,
+                            present_us,
                             t0.elapsed().as_millis()
                         ));
                     }
@@ -1856,8 +1862,13 @@ impl<'a> Pages<'a> {
                     skyward_sys::kmsg(&format!("UI frame {:?}: {} ms, {} ms since UI start, first={}",
                         self.app.screen(), t0.elapsed().as_millis(), self.ui_started.elapsed().as_millis(), self.first_frame))?;
                 }
+                // A line a frame is a write a frame to wherever the recovery's
+                // stderr goes; the account holds the same numbers, so it is
+                // written once.
+                if self.first_frame {
+                    eprintln!("frame {:?} in {} ms, compose {} us", self.app.screen(), t0.elapsed().as_millis(), compose_us);
+                }
                 self.first_frame = false;
-                eprintln!("frame {:?} in {} ms, compose {} us", self.app.screen(), t0.elapsed().as_millis(), compose_us);
                 if let Some(path) = self.dump {
                     fs::write(path, &self.screen.data).with_context(|| format!("write {}", path.display()))?;
                 }

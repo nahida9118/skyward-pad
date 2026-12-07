@@ -175,6 +175,12 @@ impl App {
         }
     }
 
+    /// The part of the frame the panel holds already, for the present to leave
+    /// as it is.
+    pub fn held(&self) -> (u32, u32) {
+        self.tablet.as_ref().map_or((0, 0), |t| t.held())
+    }
+
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         let page_at = std::time::Instant::now();
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
@@ -408,6 +414,8 @@ impl App {
     /// as it last showed has them drawn already.
     pub(super) fn paint_page(&mut self, out: &mut Canvas, t: &Theme, fresh: Option<(&Fonts, &DeviceInfo)>, view: &View) {
         let m = t.m;
+        let paint_at = std::time::Instant::now();
+        let mut pixels_us = 0u64;
         let screen = self.screen();
         let (scroll, offset, pressing) = (view.scroll, view.offset, view.pressing);
         // The light goes over its control, in the part of the screen the
@@ -447,6 +455,7 @@ impl App {
             art.author.draw_scaled(out, 0.0, 0.0, 1.0 - 0.1 * v, t.hero.version, 1.0 - v);
             let l = ((scroll - range) / m.dp(ABOUT_LOGO_FADE_DP)).clamp(0.0, 1.0);
             glow::ink_wordmark(out, &field, &glow.look().ink, &art.wordmark, 1.0 - 0.1 * l, 1.0 - l, fade, dither);
+            pixels_us = paint_at.elapsed().as_micros() as u64;
         } else {
             // The page rows on screen above a long list's rows, those rows,
             // and the page colour past the ends; every pixel is written
@@ -490,6 +499,7 @@ impl App {
                 // Off a long list, its rows' canvases are not kept.
                 self.spare.clear();
             }
+            pixels_us = paint_at.elapsed().as_micros() as u64;
             press_row(out);
             if let Some(fold) = &frame.fold {
                 let (_, words) = self.search_words.as_ref().expect("a folding search bar's words are made with its page");
@@ -559,6 +569,14 @@ impl App {
         let level = view.title;
         let blur = if frame.hero.is_some() { 0.0 } else { (1.0 - level) * m.dp(TITLE_BLUR_DP) };
         draw_faded(out, small, 0.0, 0.0, t.pal.text, level, blur);
+        static PAINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if PAINTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 30 == 0 {
+            crate::surface::kms::said(&format!(
+                "meter: paint pixels {} us, all {} us",
+                pixels_us,
+                paint_at.elapsed().as_micros()
+            ));
+        }
     }
 
     /// Where a page sliding in over the page left, or the page left
