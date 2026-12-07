@@ -1125,6 +1125,32 @@ pub mod kms {
                 HELD.call_once(|| {
                     if !probe::plain() {
                         probe::said("holding the first commit for 20 s");
+                        // An oops ends the phone before the ring buffer can be
+                        // read, so it is told not to panic, twice: once for the
+                        // oops itself, once for the stall an oops can leave.
+                        for path in
+                            ["/proc/sys/kernel/panic_on_oops", "/proc/sys/kernel/panic_on_rcu_stall"]
+                        {
+                            let _ = std::fs::write(path, "0");
+                        }
+                        // And the ring is copied onto the persist partition,
+                        // which outlives a reboot into either system, once a
+                        // second, so what the kernel says is still there when
+                        // the phone has to be forced off and started again.
+                        let _ = std::process::Command::new("/system/bin/sh")
+                            .arg("-c")
+                            .arg(concat!(
+                                "echo \"=== kmsg from $(cat /proc/uptime)\" >> /mnt/vendor/persist/kmsg.log; ",
+                                "/system/bin/dmesg -w >> /mnt/vendor/persist/kmsg.log 2>&1 & ",
+                                "while :; do /system/bin/sync; /system/bin/sleep 1; done"
+                            ))
+                            .spawn();
+                        probe::said(&format!(
+                            "panic_on_oops now {}",
+                            std::fs::read_to_string("/proc/sys/kernel/panic_on_oops")
+                                .unwrap_or_default()
+                                .trim()
+                        ));
                         std::thread::sleep(std::time::Duration::from_secs(20));
                     }
                 });
