@@ -809,7 +809,7 @@ pub mod kms {
             let split = probe::mode() == "splitfb";
             let strips_mode = probe::mode() == "strips";
             let make_strip = || -> Result<Buf> {
-                let db = card.create_dumb_buffer((strip, h), fourcc, 32).context("create dumb buffer")?;
+                let db = card.create_dumb_buffer((w / layout.mixers, h), fourcc, 32).context("create dumb buffer")?;
                 let fb = card.add_planar_framebuffer(&Planar(&db), FbCmd2Flags::empty()).context("add framebuffer")?;
                 let len = buffer::Buffer::pitch(&db) as usize * h as usize;
                 let offset = drm_ffi::mode::dumbbuffer::map(card.as_fd(), buffer::Buffer::handle(&db).into(), 0, 0).context("map dumb buffer")?.offset;
