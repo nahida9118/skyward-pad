@@ -356,7 +356,7 @@ pub mod kms {
             // while the starts a commit ended are few enough to be worth it.
             // The two experiments below commit too, differing only in which
             // buffer each plane binds.
-            let commits = matches!(mode.as_str(), "commit" | "samefb" | "splitfb" | "strips");
+            let commits = matches!(mode.as_str(), "commit" | "samefb" | "splitfb" | "strips" | "mk1" | "mk2");
             let plain = !(commits && endings < ENDINGS);
             dump_pstore();
             let panics = fs::read_to_string("/proc/sys/kernel/panic_on_oops").unwrap_or_default();
@@ -667,6 +667,9 @@ pub mod kms {
         crtc: drm::control::crtc::Handle,
         active: property::Handle,
         mode_id: property::Handle,
+        /// The panel's mode, which the frames that put the mode back on every
+        /// commit hand to the driver again, as a blob of its own.
+        mode: drm::control::Mode,
         /// The panel's preferred mode, which it comes up in, and its
         /// fastest, which it switches to after, where that is another.
         preferred: property::Value<'static>,
@@ -948,6 +951,7 @@ pub mod kms {
                 crtc,
                 active,
                 mode_id,
+                mode,
                 preferred: first,
                 fastest,
                 spr,
@@ -1198,6 +1202,24 @@ pub mod kms {
                     req.add_property(self.crtc, id, setup);
                 }
                 flags |= AtomicCommitFlags::ALLOW_MODESET;
+            }
+            // A commit that only changes the planes ends the display inside
+            // the blend setup; the ones that brought the mode with them went
+            // through. These bring it every time.
+            if self.power == Power::On {
+                let mode = probe::mode();
+                if mode == "mk1" || mode == "mk2" {
+                    req.add_property(self.crtc, self.mode_id, self.preferred);
+                    req.add_property(self.crtc, self.active, property::Value::Boolean(true));
+                    if let Some((id, setup)) = self.spr {
+                        req.add_property(self.crtc, id, setup);
+                    }
+                    flags |= AtomicCommitFlags::ALLOW_MODESET;
+                }
+                if mode == "mk2" {
+                    let blob = self.card.create_property_blob(&self.mode).context("create mode blob")?;
+                    req.add_property(self.crtc, self.mode_id, blob);
+                }
             }
             // The first commit in commit mode is the one the phone does not
             // come back from, and it comes ten seconds into a boot: held here,
