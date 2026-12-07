@@ -154,12 +154,24 @@ def once(old: str, new: str, what: str) -> None:
 
 
 def main() -> None:
-    once(OLD_IMPORTS, NEW_IMPORTS, "imports")
+    # The imports go in as one block; a later patch that adds a line among
+    # the statics would break that block apart, so the statics themselves
+    # say whether it is in already.
+    if "static TOLD_SERVICE" in PATH.read_text():
+        print("zzz-orientation-wiring: imports: already there")
+    else:
+        once(OLD_IMPORTS, NEW_IMPORTS, "imports")
     once(HELPER_ANCHOR, HELPER, "helper")
     once(OLD_MOUNT, NEW_MOUNT, "mount")
     once(OLD_SERVICE, NEW_SERVICE, "service")
-    once(OLD_NAMES, NEW_NAMES, "names")
-    once(OLD_SUBSCRIBE, NEW_SUBSCRIBE, "subscribe")
+    if "SSC report: {}" in PATH.read_text():
+        print("zzz-orientation-wiring: names: already there")
+    else:
+        once(OLD_NAMES, NEW_NAMES, "names")
+    if "gave no UID" in PATH.read_text():
+        print("zzz-orientation-wiring: subscribe: already there")
+    else:
+        once(OLD_SUBSCRIBE, NEW_SUBSCRIBE, "subscribe")
     once(OLD_SAMPLE, NEW_SAMPLE, "sample")
 
 
