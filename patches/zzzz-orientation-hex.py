@@ -116,6 +116,10 @@ def once(old: str, new: str, what: str) -> None:
 
 
 def main() -> None:
+    # The same: a later patch takes the reply apart in one piece.
+    if "candidates: Vec<[u64; 2]>" in PATH.read_text():
+        print("zzzz-orientation-hex: the reply is already taken apart")
+        return
     once(OLD_STATIC, NEW_STATIC, "statics")
     once(HEX_ANCHOR, HEX, "hex")
     if "SSC suid {seen}" in PATH.read_text():
