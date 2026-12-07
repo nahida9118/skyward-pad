@@ -87,24 +87,17 @@ partition = "modem"
 # Weaver 的 slot 数据也在 /metadata/weaver/ 下；不挂它，凭证校验永远拿不到合成密码。
 mounted = ["persist", "metadata"]
 
-# [logd] —— 有意留空。
-# 已解包原厂 recovery_a 的 ramdisk（760 条目 / 解压 69 MB）核对：
-# system/lib64/libsysutils.so、system/lib64/libcap.so 两个库原厂 ramdisk 自带，
-# 且 init.rc 里 service logd 是 class core，由原厂 init 自行拉起。本机如果照抄
-# 小米的 [logd]，start_logd() 会去 /mnt/system/system/lib64 拷文件，路径不存在时
-# logd 反而起不来（只写 kmsg，不抛错），日志会丢。
+# [logd] —— 整段删掉，不接管安装系统的 logd。
+# 真机实测：start_logd() 把 /mnt/system/system/lib64 的 logd 与 5 个库搬进
+# recovery 后，ctl.start logd 起不来，wait_prop("logd.ready") 空等 5.07 秒；
+# logd 还被 init 反复重启（exit 1 三次），把启动期的 dmesg 全刷掉。搬运还会
+# 把安装系统的 libc++.so 放进 /system/lib64，这是 SIGBUS（→9008）的隐患。
+# skyward 自己说的话走 /skyward/run/recovery.log 与 /dev/kmsg，不依赖 logd；
+# 代价是 qseecomd / KeyMint / Gatekeeper 走 liblog 的报错看不到了。
 
 # [update] / [stock] —— 有意留空（理由见文件头）。
 # 本地原厂 stock：100 MiB 分区全镜像，尾部 64 字节处有 AVBf footer，
 # sha256 见 devices-local/caihong.stock.sha256。
-
-[logd]
-# 原厂 recovery 的 ramdisk 自带 libsysutils.so 与 libcap.so，但 logd 这条
-# service 在 recovery 的 class 里根本没人拉，于是 logcat 永远 "logd not
-# running"。这里的 libraries 留空表示不需要从已装系统里借库。
-# 意义在于：qseecomd / KeyMint / Gatekeeper 这些 HAL 的报错走 liblog，
-# 没有 logd 就只能看 kmsg 里 Skyward 自己说的话。
-libraries = []
 
 [backup]
 # 本机 by-name 里是 nonmodemst1 / nonmodemst2，不是小米的 modemst1/2；

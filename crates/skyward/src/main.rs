@@ -726,7 +726,7 @@ const INSTALLED_CPP: &str = "/mnt/system/system/lib64/libc++.so";
 
 /// How long logd may take to say it is ready once started.
 #[cfg(target_os = "android")]
-const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
+const LOGD_READY: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// How long the service directory may take to know the descriptions the
 /// recovery just wrote.

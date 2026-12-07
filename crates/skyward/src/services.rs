@@ -16,6 +16,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -86,12 +88,16 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
             skyward_sys::set_prop(property, "")?;
         }
         let waiting = s.clone();
+        // Whether the supervising thread gave up on the program, which the
+        // wait below ends at once rather than at the end of its timeout.
+        let left = Arc::new(AtomicBool::new(false));
+        let gave_up = Arc::clone(&left);
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
-        thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread")?;
+        thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given, &gave_up)).context("start a supervising thread")?;
         // A program that never becomes what it says it will be is said so in
         // the log and left holding up nothing: as init starts the ones after
         // it, so does this.
-        if let Err(error) = ready(&waiting) {
+        if let Err(error) = ready(&waiting, &left) {
             skyward_sys::kmsg(&format!("{error:#}"))?;
         }
     }
@@ -403,7 +409,7 @@ fn set_capabilities(mask: u64) -> io::Result<()> {
 }
 
 /// Wait until the program has what it says it will be ready with.
-fn ready(s: &Service) -> Result<()> {
+fn ready(s: &Service, left: &AtomicBool) -> Result<()> {
     let waited_on = match (&s.ready_property, &s.ready_service, &s.ready_hardware_service) {
         (Some(p), _, _) => format!("set no {p}"),
         (_, Some(n), _) => format!("registered no {n}"),
@@ -429,6 +435,12 @@ fn ready(s: &Service) -> Result<()> {
         {
             return Ok(());
         }
+        // A program the supervising thread left ended will never become
+        // what it says it will be, and the pages wait behind this wait: they
+        // come up now rather than at the end of the timeout.
+        if left.load(Ordering::Relaxed) {
+            bail!("{} ended at once {} times and is left ended", s.path, RESTARTS_AT_ONCE);
+        }
         if Instant::now() >= until {
             bail!("{} {waited_on} in {} seconds", s.path, READY_TIMEOUT.as_secs());
         }
@@ -436,7 +448,7 @@ fn ready(s: &Service) -> Result<()> {
     }
 }
 
-fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
+fn supervise(s: &Service, who: &Credentials, given: &Given, left: &AtomicBool) -> ! {
     let mut at_once = 0u32;
     loop {
         let started = Instant::now();
@@ -456,6 +468,7 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
                     "{}: ended at once {RESTARTS_AT_ONCE} times; leaving it ended",
                     s.path
                 ));
+                left.store(true, Ordering::Relaxed);
                 loop {
                     thread::park();
                 }
