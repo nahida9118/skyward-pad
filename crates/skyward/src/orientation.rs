@@ -6,6 +6,19 @@ use skyward_config::Orientation;
 use skyward_ui::rotation::{Gravity, Rotation};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// What has been said once already: how far the talk with SSC got. A recovery
+/// has no logd, and a sensor that never answers reads the same as one that was
+/// never found if nothing is said at all.
+static TOLD_SERVICE: AtomicBool = AtomicBool::new(false);
+static TOLD_NAMES: AtomicBool = AtomicBool::new(false);
+static TOLD_SUBSCRIBED: AtomicBool = AtomicBool::new(false);
+static TOLD_SAMPLE: AtomicBool = AtomicBool::new(false);
+
+fn told(flag: &AtomicBool) -> bool {
+    !flag.swap(true, Ordering::Relaxed)
+}
 
 const AF_QRTR: i32 = 42;
 const CONTROL: u32 = 0xffff_fffe;
@@ -37,19 +50,44 @@ pub fn prepare(config: &Orientation) -> Result<()> {
         fs::create_dir_all(state)?;
         fs::create_dir_all("/mnt/vendor/persist")?;
         if !state.join(".ready").exists() {
-            fs::create_dir_all(readonly)?;
-            skyward_block::mount::mount(
-                &Path::new(skyward_block::BY_NAME).join(&calibration.partition),
-                readonly, "ext4", &["ro".into(), "noload".into()],
-            )?;
-            let copied = copy_calibration(&readonly.join(&calibration.path), &state.join(&calibration.path));
-            let unmounted = skyward_block::mount::umount(readonly);
+            // The phone's own table usually has this partition mounted
+            // already, and the kernel answers "Device or resource busy" to a
+            // second mount of it with other options: read it where it is.
+            let mounted = mounted_at(&calibration.partition);
+            let from = match &mounted {
+                Some(at) => at.as_path(),
+                None => {
+                    fs::create_dir_all(readonly)?;
+                    skyward_block::mount::mount(
+                        &Path::new(skyward_block::BY_NAME).join(&calibration.partition),
+                        readonly, "ext4", &["ro".into(), "noload".into()],
+                    )?;
+                    readonly
+                }
+            };
+            let copied = copy_calibration(&from.join(&calibration.path), &state.join(&calibration.path));
             copied?;
-            unmounted?;
+            if mounted.is_none() {
+                skyward_block::mount::umount(readonly)?;
+            }
             fs::write(state.join(".ready"), [])?;
         }
     }
     Ok(())
+}
+
+/// Where the phone's own table has the partition mounted, if it has: the
+/// calibration is read from there rather than mounted a second time.
+#[cfg(any(target_os = "android", test))]
+fn mounted_at(partition: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
+    let device = std::fs::canonicalize(Path::new(skyward_block::BY_NAME).join(partition)).ok()?;
+    std::fs::read_to_string("/proc/self/mounts").ok()?.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let from = fields.next()?;
+        let at = fields.next()?;
+        (std::fs::canonicalize(from).ok()? == device).then(|| PathBuf::from(at))
+    })
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -188,6 +226,9 @@ impl Connection {
                 if words[0] == 5 { bail!("SSC service stopped"); }
                 if words[0] == 4 && self.server.is_none() {
                     self.server = Some(Address { family: AF_QRTR as u16, node: words[3], port: words[4] });
+                    if told(&TOLD_SERVICE) {
+                        let _ = skyward_sys::kmsg(&format!("SSC answers at node {} port {}", words[3], words[4]));
+                    }
                     let mut query = Vec::new();
                     bytes(&mut query, 1, b"accel");
                     query.extend_from_slice(&[0x10, 1, 0x18, 1]); // updates, default sensor only
@@ -199,16 +240,30 @@ impl Connection {
             for (uid, message, payload) in events(data)? {
                 if uid == LOOKUP && message == 768 && self.sensor.is_none() {
                     let fields = fields(payload)?;
+                    if told(&TOLD_NAMES) {
+                        let names: Vec<_> = fields.iter()
+                            .filter(|&&(tag, wire, _)| tag == 1 && wire == 2)
+                            .map(|&(_, _, value)| String::from_utf8_lossy(value).into_owned())
+                            .collect();
+                        let _ = skyward_sys::kmsg(&format!("SSC names {} sensors: {}", names.len(), names.join(", ")));
+                    }
                     if !fields.iter().any(|&(tag, wire, value)| tag == 1 && wire == 2 && value == b"accel") { continue; }
                     if let Some(uid) = fields.iter().find_map(|&(tag, wire, value)|
                         (tag == 2 && wire == 2).then(|| sensor_uid(value).ok()).flatten()) {
                         self.sensor = Some(uid);
+                        if told(&TOLD_SUBSCRIBED) {
+                            let _ = skyward_sys::kmsg(&format!("SSC subscribes to {uid:?}"));
+                        }
                         let mut config = vec![0x0d]; // sns_std_sensor_config.sample_rate
                         config.extend_from_slice(&10f32.to_le_bytes());
                         self.request(uid, 513, &config)?;
                     }
                 } else if Some(uid) == self.sensor && message == 1025 {
-                    samples.push(acceleration(payload)?);
+                    let sample = acceleration(payload)?;
+                    if told(&TOLD_SAMPLE) {
+                        let _ = skyward_sys::kmsg(&format!("SSC first sample {sample:?}"));
+                    }
+                    samples.push(sample);
                     self.heard = now;
                 }
             }
