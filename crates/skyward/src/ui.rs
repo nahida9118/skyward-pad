@@ -1829,6 +1829,7 @@ impl<'a> Pages<'a> {
             // A display turned off comes on again with a frame drawn for it.
             if self.app.take_dirty() || !self.surface.is_on() || self.turn.is_some() {
                 let t0 = Instant::now();
+                let mut compose_us = 0u64;
                 if let Some(turn) = &mut self.turn {
                     let (w, h) = self.surface.size();
                     let out = self.turn_canvas.get_or_insert_with(|| Canvas::new(w, h));
@@ -1837,24 +1838,15 @@ impl<'a> Pages<'a> {
                 } else {
                     let composed = Instant::now();
                     self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
-                    let compose_us = composed.elapsed().as_micros() as u64;
+                    compose_us = composed.elapsed().as_micros() as u64;
                     present(&mut self.surface, &self.screen, self.rotation, &mut self.native)?;
-                    static COMPOSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                    let counted = COMPOSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if counted % 30 == 0 {
-                        skyward_sys::kmsg(&format!(
-                            "meter: compose {} us, whole frame {} ms",
-                            compose_us,
-                            t0.elapsed().as_millis()
-                        ))?;
-                    }
                 }
                 if self.first_frame || (self.ui_started.elapsed() < Duration::from_secs(15) && t0.elapsed() >= Duration::from_millis(250)) {
                     skyward_sys::kmsg(&format!("UI frame {:?}: {} ms, {} ms since UI start, first={}",
                         self.app.screen(), t0.elapsed().as_millis(), self.ui_started.elapsed().as_millis(), self.first_frame))?;
                 }
                 self.first_frame = false;
-                eprintln!("frame {:?} in {} ms", self.app.screen(), t0.elapsed().as_millis());
+                eprintln!("frame {:?} in {} ms, compose {} us", self.app.screen(), t0.elapsed().as_millis(), compose_us);
                 if let Some(path) = self.dump {
                     fs::write(path, &self.screen.data).with_context(|| format!("write {}", path.display()))?;
                 }
