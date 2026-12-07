@@ -248,6 +248,8 @@ pub mod kms {
             /// Whether a commit may still be made this start.
             commit: bool,
             made: u32,
+            /// The word the switch held when this start began.
+            mode: String,
         }
 
         fn state() -> MutexGuard<'static, State> {
@@ -258,6 +260,11 @@ pub mod kms {
         /// more is committed.
         pub fn plain() -> bool {
             state().plain
+        }
+
+        /// The word the switch held when this start began.
+        pub fn mode() -> String {
+            state().mode.clone()
         }
 
         /// Write down that a commit is about to be made, and flush it, so that
@@ -343,12 +350,15 @@ pub mod kms {
             let endings = endings();
             // A commit is let through only where the file says so, and only
             // while the starts a commit ended are few enough to be worth it.
-            let plain = !(mode == "commit" && endings < ENDINGS);
+            // The two experiments below commit too, differing only in which
+            // buffer each plane binds.
+            let commits = matches!(mode.as_str(), "commit" | "samefb" | "splitfb");
+            let plain = !(commits && endings < ENDINGS);
             dump_pstore();
             let panics = fs::read_to_string("/proc/sys/kernel/panic_on_oops").unwrap_or_default();
             say(&format!("panic_on_oops={}", panics.trim()));
             say(&format!("boot mode={mode:?} plain={plain} endings={endings} tries={}", TRIES));
-            State { plain, commit: !plain, made: 0 }
+            State { plain, commit: !plain, made: 0, mode }
         }
     }
 
@@ -637,7 +647,7 @@ pub mod kms {
 
     pub struct KmsSurface {
         card: Card,
-        bufs: [Buf; 3],
+        bufs: Vec<Buf>,
         /// The buffer the next frame goes into.
         back: usize,
         /// A frame was committed whose flip has not come yet.
@@ -794,7 +804,14 @@ pub mod kms {
                 }
                 Ok(Buf { db, fb, map: map.cast(), len })
             };
-            let bufs = [make()?, make()?, make()?];
+            // In split mode every plane binds a buffer of its own, so there
+            // is one per strip; otherwise the frame goes into one of three.
+            let split = probe::mode() == "splitfb";
+            let bufs: Vec<Buf> = if split {
+                (0..strips).map(|_| make()).collect::<Result<Vec<_>>>()?
+            } else {
+                vec![make()?, make()?, make()?]
+            };
 
             let crtc_id = u64::from(u32::from(crtc));
             let mut req = atomic::AtomicModeReq::new();
@@ -860,7 +877,8 @@ pub mod kms {
                 let x = strip * i as u32;
                 let fb_prop = props.handle("FB_ID")?;
                 let crtc_prop = props.handle("CRTC_ID")?;
-                req.add_property(*plane, fb_prop, property::Value::Framebuffer(Some(bufs[0].fb)));
+                let fb = bufs[if split { i } else { 0 }].fb;
+                req.add_property(*plane, fb_prop, property::Value::Framebuffer(Some(fb)));
                 req.add_property(*plane, crtc_prop, property::Value::CRTC(Some(crtc)));
                 req.add_property(*plane, props.handle("SRC_X")?, property::Value::UnsignedRange((x as u64) << 16));
                 req.add_property(*plane, props.handle("SRC_Y")?, property::Value::UnsignedRange(0));
@@ -1060,18 +1078,26 @@ pub mod kms {
                 self.back = 0;
             }
             let order = self.order;
-            let buf = &self.bufs[self.back];
-            let pitch = buffer::Buffer::pitch(&buf.db) as usize;
             let row = self.w as usize * 4;
-            let dst = unsafe { std::slice::from_raw_parts_mut(buf.map, buf.len) };
-            for y in 0..self.h as usize {
-                let src = &canvas.data[y * row..(y + 1) * row];
-                let out = &mut dst[y * pitch..y * pitch + row];
-                match order {
-                    Order::Rgba => out.copy_from_slice(src),
-                    Order::Bgra => {
-                        for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
-                            *o = [s[2], s[1], s[0], s[3]];
+            // In split mode every plane reads a buffer of its own, so each is
+            // filled; otherwise the frame goes into the one buffer the commit
+            // below binds, the next in turn.
+            let split = probe::mode() == "splitfb";
+            let pick = if probe::mode() == "samefb" { 0 } else { self.back };
+            let count = if split { self.bufs.len() } else { 1 };
+            for n in 0..count {
+                let buf = &self.bufs[if split { n } else { pick }];
+                let pitch = buffer::Buffer::pitch(&buf.db) as usize;
+                let dst = unsafe { std::slice::from_raw_parts_mut(buf.map, buf.len) };
+                for y in 0..self.h as usize {
+                    let src = &canvas.data[y * row..(y + 1) * row];
+                    let out = &mut dst[y * pitch..y * pitch + row];
+                    match order {
+                        Order::Rgba => out.copy_from_slice(src),
+                        Order::Bgra => {
+                            for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                                *o = [s[2], s[1], s[0], s[3]];
+                            }
                         }
                     }
                 }
@@ -1098,8 +1124,9 @@ pub mod kms {
             let mut req = if self.power == Power::Off {
                 self.restore.clone().unwrap_or_default()
             } else { atomic::AtomicModeReq::new() };
-            for &(plane, fb_prop, _) in &self.planes {
-                req.add_property(plane, fb_prop, property::Value::Framebuffer(Some(buf.fb)));
+            for (i, &(plane, fb_prop, _)) in self.planes.iter().enumerate() {
+                let fb = self.bufs[if split { i } else { pick }].fb;
+                req.add_property(plane, fb_prop, property::Value::Framebuffer(Some(fb)));
             }
             let mut flags = AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT;
             if self.power != Power::On {
