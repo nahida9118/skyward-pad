@@ -58,27 +58,46 @@ NEW_BLOCK = """                    let fields = fields(payload)?;
                     if named {
                         let names: Vec<_> = fields.iter()
                             .filter(|&&(_, wire, _)| wire == 2)
-                            .map(|&(_, wire, value)| String::from_utf8_lossy(&hex(value)).to_string())
+                            .map(|&(_, _, value)| String::from_utf8_lossy(value).into_owned())
                             .collect();
-                        let _ = skyward_sys::kmsg(&format!("SSC names it {names:?}"));
-                        if let Some(uid) = beside {
-                            self.sensor = Some(uid);
-                            self.candidates.clear();
+                        match beside {
+                            Some(uid) => {
+                                self.sensor = Some(uid);
+                                let _ = skyward_sys::kmsg(&format!(
+                                    "SSC names it {names:?} and picks {:#018x}:{:#018x}", uid[0], uid[1]));
+                                let mut config = vec![0x0d]; // sns_std_sensor_config.sample_rate
+                                config.extend_from_slice(&10f32.to_le_bytes());
+                                self.request(uid, 513, &config)?;
+                                continue;
+                            }
+                            None => {
+                                if told(&TOLD_NOUID) {
+                                    let _ = skyward_sys::kmsg(&format!("SSC names it {names:?} but sends no identity with it"));
+                                }
+                            }
                         }
                     }
                     let mut taken = 0;
 """
 
-OLD_EVENT = """                    if !(self.sensor == Some(uid) || self.candidates.contains(&uid)) { continue; }
+OLD_EVENT = """                } else if message == 1025 && (self.sensor == Some(uid) || self.candidates.contains(&uid)) {
                     // Only three axes are a motion sensor; a one-axis event is
                     // skipped rather than taken as the end of the talk.
-                    let Ok(sample) = sample else { continue };
+                    let Ok(sample) = acceleration(payload) else { continue };
 """
 
-NEW_EVENT = """                    if !(self.sensor == Some(uid) || self.candidates.contains(&uid)) { continue; }
-                    if EVENTS.fetch_add(1, Ordering::Relaxed) < 3 {
-                        let _ = skyward_sys::kmsg(&format!("SSC event for {uid:?}: {} fields, {} bytes", fields.len(), payload.len()));
+NEW_EVENT = """                } else if message == 1025 {
+                    // Anything that arrives is written out for the first few,
+                    // so "no samples" and "samples that cannot be read" stop
+                    // looking the same.
+                    let sample = acceleration(payload);
+                    let arrived = EVENTS.fetch_add(1, Ordering::Relaxed);
+                    if arrived < 3 {
+                        let _ = skyward_sys::kmsg(&format!(
+                            "SSC event {arrived} {:#018x}:{:#018x} {} {:?}",
+                            uid[0], uid[1], hex(payload), sample.as_ref().err().map(|e| format!("{e:#}"))));
                     }
+                    if !(self.sensor == Some(uid) || self.candidates.contains(&uid)) { continue; }
                     // Only three axes are a motion sensor; a one-axis event is
                     // skipped rather than taken as the end of the talk.
                     let Ok(sample) = sample else { continue };
