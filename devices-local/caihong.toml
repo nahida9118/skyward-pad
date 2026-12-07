@@ -276,3 +276,14 @@ environment = { ADSP_LIBRARY_PATH = "/vendor/lib/rfsa/adsp;/vendor/dsp;/vendor/f
 libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64"]
 user = "root"
 groups = ["root"]
+
+# 启动槽位：设置页问硬件目录"现在跑的是哪个 A/B 槽"，恢复环境里没人应答。
+# ColorOS 17 带的是 AIDL 版（不是 sheng 的 boot@1.2-service）：
+# 二进制 android.hardware.boot-service.qti，接口库 android.hardware.boot-V1-ndk.so。
+# 它不是 oneshot，注册完就常驻；放最后且不写 ready_service——起不来也不该
+# 把前面的密钥和传感器服务拖住（一条等不到就绪会阻塞 20 秒）。
+[[service]]
+path = "/vendor/bin/hw/android.hardware.boot-service.qti"
+libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64"]
+user = "root"
+groups = ["root", "system"]
