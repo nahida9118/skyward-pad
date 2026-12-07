@@ -6,8 +6,11 @@ use skyward_config::Orientation;
 use skyward_ui::rotation::{Gravity, Rotation};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+/// How many SUID replies have been written out: the list is enumerated once,
+/// and a flood of them would fill the kernel log.
+static SEEN: AtomicUsize = AtomicUsize::new(0);
 /// What has been said once already: how far the talk with SSC got. A recovery
 /// has no logd, and a sensor that never answers reads the same as one that was
 /// never found if nothing is said at all.
@@ -231,9 +234,12 @@ impl Connection {
                     if told(&TOLD_SERVICE) {
                         let _ = skyward_sys::kmsg(&format!("SSC answers at node {} port {}", words[3], words[4]));
                     }
+                    // No data type, no updates, not narrowed to a default:
+                    // the whole list comes back, and shows how this
+                    // processor lays a SUID reply out.
                     let mut query = Vec::new();
-                    bytes(&mut query, 1, b"accel");
-                    query.extend_from_slice(&[0x10, 1, 0x18, 1]); // updates, default sensor only
+                    bytes(&mut query, 1, b"");
+                    query.extend_from_slice(&[0x10, 0, 0x18, 0]);
                     self.request(LOOKUP, 512, &query)?;
                 }
                 continue;
@@ -245,17 +251,21 @@ impl Connection {
                 }
                 if uid == LOOKUP && message == 768 && self.sensor.is_none() {
                     let fields = fields(payload)?;
-                    if told(&TOLD_NAMES) {
+                    let seen = SEEN.fetch_add(1, Ordering::Relaxed);
+                    if seen < 12 {
                         let said: Vec<_> = fields.iter()
                             .map(|&(tag, wire, value)| format!("{tag}/{wire}:{}", hex(value)))
                             .collect();
-                        let _ = skyward_sys::kmsg(&format!("SSC report: {}", said.join(" ")));
+                        let _ = skyward_sys::kmsg(&format!("SSC suid {seen}: {}", said.join(" ")));
+                    } else if seen == 12 && told(&TOLD_NAMES) {
+                        let _ = skyward_sys::kmsg("SSC has more sensors than were written out");
                     }
-                    if !fields.iter().any(|&(tag, wire, value)| tag == 1 && wire == 2 && value == b"accel") { continue; }
-                    // The UID comes as two words in field 2, written either as
-                    // 64-bit fields or as varints.
-                    match fields.iter().find_map(|&(tag, wire, value)|
-                        (tag == 2 && wire == 2).then(|| sensor_uid(value).ok()).flatten()) {
+                    // Whichever field carries the word is the data type;
+                    // whichever other field parses as a pair of words is the
+                    // UID, in whichever layout this processor writes it.
+                    if !fields.iter().any(|&(_, wire, value)| wire == 2 && value == b"accel") { continue; }
+                    match fields.iter().find_map(|&(_, wire, value)|
+                        (wire == 2 && value != b"accel").then(|| sensor_uid(value).ok()).flatten()) {
                         Some(uid) => {
                             self.sensor = Some(uid);
                             if told(&TOLD_SUBSCRIBED) {
