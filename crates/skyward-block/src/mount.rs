@@ -187,7 +187,12 @@ mod sys {
             }
             let e = os_error();
             match e.raw_os_error() {
-                Some(libc::EINVAL | libc::ENODEV) => refused.push(format!("{fs}: {e}")),
+                // A filesystem the image is not says so with EINVAL, and erofs
+                // says so with EIO: it reads the first block, finds no magic of
+                // its own and gives up. Both mean the next of FILESYSTEMS is
+                // worth a try, which is how the ext4 payload of an apex is
+                // reached at all.
+                Some(libc::EINVAL | libc::ENODEV | libc::EIO) => refused.push(format!("{fs}: {e}")),
                 _ => {
                     return Err(e).with_context(|| format!("mount {} on {} as {fs}", device.display(), target.display()))
                 }
