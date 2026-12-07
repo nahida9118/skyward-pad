@@ -69,7 +69,7 @@ fn files_beside_adb(timeout: Duration) -> Result<()> {
     for (slot, function) in [("f1", "ffs.mtp"), ("f2", "ffs.adb")] {
         let at = format!("{CONFIG}/{slot}");
         let _ = fs::remove_file(&at);
-        symlink(format!("../../../../usb_gadget/g1/functions/{function}"), &at).with_context(|| format!("put {function} at {slot}"))?;
+        symlink(format!("{GADGET}/functions/{function}"), &at).with_context(|| format!("put {function} at {slot}"))?;
     }
     // Each function has its descriptors written by the program that serves it,
     // and the kernel takes the gadget only once both have them.
