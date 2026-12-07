@@ -380,6 +380,13 @@ impl Canvas {
             let start = self.at(x + x0, py);
             let dst = &mut self.data[start..start + src.len()];
             if src.as_chunks::<4>().0.iter().fold(255, |all, s| all & s[3]) == 255 {
+                // At all of its strength an opaque layer is the frame itself:
+                // mixing at 256 256ths hands back the layer's own pixel, so
+                // the row is moved as it stands.
+                if strength >= 256 {
+                    dst.copy_from_slice(src);
+                    continue;
+                }
                 // Where the layer is opaque, each pixel mixes at the same
                 // strength.
                 for (s, d) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
