@@ -695,12 +695,12 @@ const RECOVERY_LIBRARIES: &str = "/system/lib64";
 #[cfg(target_os = "android")]
 const LOGD_PROGRAM: &str = "/system/bin/logd";
 #[cfg(target_os = "android")]
-const INSTALLED_LOGD: &str = "/mnt/system/bin/logd";
+const INSTALLED_LOGD: &str = "/mnt/system/system/bin/logd";
 
 /// The folders of the installed system that logd, and whatever it links
 /// against, are taken from.
 #[cfg(target_os = "android")]
-const INSTALLED_LIBRARIES: [&str; 2] = ["/mnt/system/lib64", "/mnt/system_ext/lib64"];
+const INSTALLED_LIBRARIES: [&str; 2] = ["/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
 
 /// How long logd may take to say it is ready once started.
 #[cfg(target_os = "android")]
