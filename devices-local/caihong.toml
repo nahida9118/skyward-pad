@@ -118,6 +118,19 @@ logs = [
     "/data/vendor/wlan_logs",
 ]
 
+# ColorOS 的 phoenix（oplus_bsp_dfr_phoenix + /system/bin/phoenix_recovery）判定
+# recovery 卡死时会把整机硬复位，复位前先往 misc 写 bootonce-bootloader：真机实测
+# 每隔几分钟就复位一次、不发热、pstore 一片空白（硬复位来不及写）。skyward 不接
+# phoenix 那套应答，所以在最早的 oneshot 里就把它停掉——手工停下后 uptime 首次
+# 越过 240 秒没有复位。
+[[service]]
+path = "/system/bin/sh"
+args = ["-c", 'setprop ctl.stop phoenix_recovery; echo "phoenix_recovery=$(getprop init.svc.phoenix_recovery) pid=$(pidof phoenix_recovery)" > /skyward/phoenix.log; true']
+libraries = ["/system/lib64"]
+oneshot = true
+user = "root"
+groups = ["root"]
+
 # 恢复环境里没有温控 HAL、也没有充电电流闭环，热量只有内核默认策略在管。
 # UI 每帧整体重写曾让一核满速、95 ℃ 附近两分钟重启一次；帧已限速，这里再把
 # 各 cluster 的最高频压到 1.2 GHz，留出温度余量（代价是 UI 稍慢）。

@@ -623,7 +623,11 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     let mut told = registering.clone();
     told.extend(described.into_iter().filter(|name| !registering.contains(name)));
     if !told.is_empty() {
-        secure::publish_descriptions(&told)?;
+        // A configuration that starts the service directory from the installed
+        // system replaces the one the recovery's init started before the first
+        // frame, so what that one knows of these is not worth a restart.
+        let replaced = cfg.services.iter().any(|service| service.path.ends_with("/servicemanager"));
+        secure::publish_descriptions(&told, replaced)?;
         skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
         // The directory takes the descriptions in a moment after they are
         // written, and a service that registers before that is turned away:

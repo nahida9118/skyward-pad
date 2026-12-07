@@ -202,7 +202,7 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 /// description of one program or in the one a whole partition shares, and
 /// the directory reads the whole of its description directory at once, so
 /// that one file it cannot make sense of leaves it describing nothing.
-pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
+pub fn publish_descriptions(wanted: &[String], replaced: bool) -> Result<()> {
     let into = Path::new(RECOVERY_DESCRIPTIONS);
     fs::create_dir_all(into).with_context(|| format!("make {}", into.display()))?;
     // Both directories read these as the users their init scripts name,
@@ -242,7 +242,13 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
             break;
         }
     }
-    if unknown || rewritten > 0 {
+    if (unknown || rewritten > 0) && replaced {
+        // A directory the configuration starts from the installed system reads
+        // these as it starts, and the one init started is stopped before it:
+        // having that one read them again is work thrown away.
+        skyward_sys::kmsg("the service directory starts again from the installed system, which reads these as it does")?;
+    }
+    if (unknown || rewritten > 0) && !replaced {
         // It comes back knowing nothing of what had registered with it,
         // and nothing registers again by itself, so init starts each of
         // those services again, as the installed system's init does
