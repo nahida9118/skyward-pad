@@ -12,7 +12,12 @@
 #   2. [display] 写的是扫描输出的真实尺寸 3000x2120（横屏），不是系统的竖屏逻辑尺寸
 #   3. [touch] swap_xy + flip_y：触摸 IC 按竖屏 2120x3000 上报，两点实测定标
 #   4. [partitions] mounted 加 metadata：KeyMint 的 dm-default-key blob 在这上面
-#   5. 末尾一个 [[service]]：开机挂 Linux 分区
+#   5. 末尾四个 [[service]]：先挂 Linux 分区，再按顺序拉起 qseecomd / KeyMint /
+#      Gatekeeper（解密要用；本机这三个都是 AIDL，服务名不带 @1.0）
+#
+# 不配的东西也是有意为之：
+#   - 没有 [orientation]：本机不做自动旋转（fork 里该段缺省即关闭）
+#   - 没有 [wlan]：WLAN 不在使用范围内，不加载驱动、不起 wpa_supplicant
 # =============================================================================
 
 [device]
@@ -28,6 +33,11 @@ ab = true
 soc = { hans = "骁龙 8 Gen 3 移动平台 (SM8650)", hant = "驍龍 8 Gen 3 行動平台 (SM8650)", en = "Snapdragon 8 Gen 3 (SM8650)" }
 # 一加侧的版本号落点未最终确认；ro.build.display.id 是 schema 默认值，先沿用。
 os_version_prop = "ro.build.display.id"
+
+[init]
+# 高通的 gatekeeper HAL 优先走 SPU，recovery 里 SPU 的依赖起不来，
+# 让它退回 TEE。照 sheng 的做法；设了没用也无害。
+properties = { "vendor.gatekeeper.disable_spu" = "true" }
 
 [display]
 # KMS 给的模式是 3000x2120x120vid（hdisplay=3000、vdisplay=2120）；
@@ -84,26 +94,6 @@ mounted = ["persist", "metadata"]
 # 小米的 [logd]，start_logd() 会去 /mnt/system/system/lib64 拷文件，路径不存在时
 # logd 反而起不来（只写 kmsg，不抛错），日志会丢。
 
-[wlan]
-# 实测修正：rfkill.ko 在 sources 的 system_dlkm 源里有扁平副本
-# /system_dlkm/flatten/lib/modules/rfkill.ko，skyward_modules 能从这里找到。
-# 本机 vendor 的 modules.dep 里 qca_cld3_kiwi_v2 依赖链不含 rfkill，
-# 但 cfg80211.ko 需要 rfkill_* 符号：不先加载 rfkill 就会
-# "Unknown symbol rfkill_alloc" → 整个驱动加载失败。
-modules = ["rfkill", "qca_cld3_kiwi_v2"]
-# 实测：加载 qca_cld3_kiwi_v2 后 cnss2 平台驱动 probe 成功、目录出现，
-# 写 fs_ready=1 触发芯片上电 + 固件加载（从 modem 分区），wlan0 约 12 秒后出现。
-writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
-interface = "wlan0"
-supplicant = "/vendor/bin/hw/wpa_supplicant"
-# /dev/skyward_binder 放最前提供 RECO 版 libbinder；ramdisk 的 /system/lib64
-# 提供带 sk_dup 的 libcrypto。SYST fallback 前置会让 wpa_supplicant 加载缺
-# sk_dup 的 libcrypto → CANNOT LINK exit 1。
-libraries = ["/dev/skyward_binder", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
-service = "android.hardware.wifi.supplicant.ISupplicant/default"
-# 用一加/OPlus 自己的探测地址。
-probe = "http://conn1.oppomobile.com/generate_204"
-
 # [update] / [stock] —— 有意留空（理由见文件头）。
 # 本地原厂 stock：100 MiB 分区全镜像，尾部 64 字节处有 AVBf footer，
 # sha256 见 devices-local/caihong.stock.sha256。
@@ -128,22 +118,57 @@ logs = [
 ]
 
 # ---------------------------------------------------------------------------
-# 开机挂载 Linux 分区
+# [[service]] 的顺序就是启动顺序：一条失败、或等不到它说的就绪，会挡住它
+# 后面的服务（kmsg 留一句 "devices not brought up"）。所以这样排：
+#   1. 挂 Linux 分区：oneshot，结尾 true，永不挡住别人；放最前面，后面哪个
+#      HAL 交涉失败都不影响它
+#   2. qseecomd：TEE 的门房，起来后才会有 vendor.sys.listeners.registered
+#   3. KeyMint / Gatekeeper：解 /data 要的密钥服务，AIDL 版，等它们把
+#      IKeyMintDevice/default 与 IGatekeeper/default 注册到 servicemanager
+# 文件管理器按绝对路径浏览，顶栏第一个胶囊叫「根目录」，挂 /mnt 下就能走到：
+# 根目录 → mnt → linux。
 #
-# 文件管理器按绝对路径浏览，顶栏第一个胶囊就叫「根目录」，所以挂在 /mnt 下就能
-# 走到：根目录 → mnt → linux。
+# 挂载不带 -o ro：Linux 上次没正常关机时 ext4 有 journal 要回放，ro 会被拒；
+# 给 rw 让回放完成。也别和 Android 同时挂同一个分区。
 #
-# 两条硬约束，来自 Service 的语义：
-#   - oneshot 的服务必须成功退出，且它会挡住写在它后面的服务
-#     → 放在所有 [[service]] 的最后，且结尾必须有 || true
-#   - 服务按书写顺序启动，所以 mkdir 和 mount 写在同一行里先后执行
-#
-# 文件系统脏（上次 Linux 未正常关机）时不能用 -o ro，ext4 会拒绝，
-# 所以给 rw 让 journal 回放完成；别和 Android 同时挂同一个分区。
+# 上一版用 || true 把失败原因一起吞了，这次 stderr 和 rc 全写进
+# /skyward/linux-mount.log，刷完 cat 一下就知道卡在哪。
 [[service]]
 path = "/system/bin/sh"
-args = ["-c", "mkdir -p /mnt/linux && mount -t ext4 -o rw,noatime,nodev /dev/block/by-name/linux /mnt/linux || true"]
+args = ["-c", 'log=/skyward/linux-mount.log; exec >>$log 2>&1; n=0; while [ ! -e /dev/block/by-name/linux ] && [ $n -lt 20 ]; do n=$((n+1)); /system/bin/sleep 0.25; done; echo "waited $n"; /system/bin/ls -l /dev/block/by-name/linux; /system/bin/mkdir -p /mnt/linux; /system/bin/mount -t ext4 -o rw,noatime,nodev /dev/block/by-name/linux /mnt/linux; echo "mount rc=$?"; /system/bin/sync; true']
 libraries = ["/system/lib64"]
 oneshot = true
 user = "root"
 groups = ["root"]
+
+# TEE 的门房；它设好 vendor.sys.listeners.registered，KeyMint 才跟安全世界
+# 说上话。
+[[service]]
+path = "/vendor/bin/qseecomd"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_property = "vendor.sys.listeners.registered"
+user = "root"
+groups = ["root", "system", "drmrpc", "readproc", "log"]
+
+# ColorOS 17 上是 AIDL 版（不是 sheng 的 keymint@1.x），用 ready_service
+# 等 servicemanager 上的实例。
+[[service]]
+path = "/vendor/bin/hw/android.hardware.security.keymint-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
+# 解密的其余几步在同一个进程里，目录不会自己知道，得一并报上去。
+registers = [
+    "android.hardware.security.sharedsecret.ISharedSecret/default",
+    "android.hardware.security.secureclock.ISecureClock/default",
+    "android.hardware.security.keymint.IRemotelyProvisionedComponent/default",
+]
+user = "root"
+groups = ["root", "system", "drmrpc"]
+
+# 校验用户在锁屏上输的密码。同样是 AIDL 版，服务名不带 @1.0。
+[[service]]
+path = "/vendor/bin/hw/android.hardware.gatekeeper-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
+user = "root"
+groups = ["root", "system", "drmrpc"]
