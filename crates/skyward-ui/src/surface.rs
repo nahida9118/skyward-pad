@@ -264,6 +264,12 @@ pub mod kms {
         /// a commit the phone does not come back from is told of next start.
         pub fn begin(said: &str) {
             let mut state = state();
+            // A frame that reaches this line after another commit watched that
+            // commit go through: it is written down, so a start whose commit
+            // ended the phone is one with no `alive` in its account.
+            if state.made >= 1 {
+                say("alive");
+            }
             if !state.commit {
                 return;
             }
@@ -294,24 +300,26 @@ pub mod kms {
             let _ = file.sync_data();
         }
 
-        /// How many starts ended with a commit begun and never finished, as the
-        /// account tells it.
+        /// How many starts a commit ended, as the account tells it: a start
+        /// that began a commit and never came to begin another has no `alive`
+        /// in what it wrote, whether the commit returned or not.
         fn endings() -> u32 {
             let text = fs::read_to_string(ACCOUNT).unwrap_or_default();
-            let (mut endings, mut pending) = (0, false);
+            let (mut endings, mut began, mut alive) = (0, false, false);
             for line in text.lines() {
                 if line.starts_with("boot ") {
-                    if pending {
+                    if began && !alive {
                         endings += 1;
-                        pending = false;
                     }
+                    began = false;
+                    alive = false;
                 } else if line.starts_with("begin ") {
-                    pending = true;
-                } else if line.starts_with("end ") || line.starts_with("gave up") {
-                    pending = false;
+                    began = true;
+                } else if line.starts_with("alive") {
+                    alive = true;
                 }
             }
-            if pending {
+            if began && !alive {
                 endings += 1;
             }
             endings
@@ -478,7 +486,16 @@ pub mod kms {
     /// display has kept it waiting too long.
     fn flipped(card: &Card) -> Result<()> {
         let deadline = Instant::now() + COMMIT_TIMEOUT;
+        // While the commits are let through, the wait says how long it has
+        // been waiting: a start that ends inside this wait is told apart from
+        // one that ends before the commit is even made.
+        let started = Instant::now();
+        let mut told = started;
         loop {
+            if !probe::plain() && told.elapsed() >= Duration::from_millis(400) {
+                probe::said(&format!("still waiting for the flip, {} ms", started.elapsed().as_millis()));
+                told = Instant::now();
+            }
             let left = deadline.saturating_duration_since(Instant::now());
             let mut pfd = libc::pollfd { fd: card.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
             let n = unsafe { libc::poll(&mut pfd, 1, left.as_millis() as i32) };
