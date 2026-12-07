@@ -6,14 +6,19 @@ policies are all the control there is. With the screen lit and the frames
 written without pace, caihong sat near 95 °C and rebooted from the heat every
 two minutes. The frames now keep their own pace; this caps what any cluster may
 reach, which leaves headroom for the rest.
+
+It goes first in the list, not last: a program that runs once is run where it
+stands, and one after a program that never becomes what it says it will be is
+never reached at all (see services.rs). Nothing here needs a partition or a
+service, so there is nothing to wait for.
 """
 
+import re
 import sys
 
 TOML = "devices-local/caihong.toml"
 
-MORE = '''
-# 恢复环境里没有温控 HAL、也没有充电电流闭环，热量只有内核默认策略在管。
+BLOCK = '''# 恢复环境里没有温控 HAL、也没有充电电流闭环，热量只有内核默认策略在管。
 # UI 每帧整体重写曾让一核满速、95 ℃ 附近两分钟重启一次；帧已限速，这里再把
 # 各 cluster 的最高频压到 1.2 GHz，留出温度余量（代价是 UI 稍慢）。
 [[service]]
@@ -26,10 +31,19 @@ groups = ["root"]
 '''
 
 src = open(TOML).read()
-if "scaling_max_freq" in src:
-    print(f"{TOML}: the clusters are already capped")
-else:
-    if not src.rstrip().endswith('groups = ["root", "system", "drmrpc"]'):
-        sys.exit(f"{TOML}: expected the services to end with the credential service")
-    open(TOML, "w").write(src.rstrip("\n") + "\n" + MORE)
-    print(f"{TOML}: the clusters are capped where the recovery has no thermal HAL")
+
+# Whether it was appended at the end by an earlier version of this patch or
+# never written, there is to be exactly one, and it is to be the first.
+src = re.sub(r"# 恢复环境里没有温控 HAL.*?^groups = \[\"root\"\]\n+", "", src, flags=re.S | re.M)
+src = src.rstrip("\n") + "\n"
+
+# Above the note that explains the order of the services, not inside it: the
+# cap is the first thing run, and the note stays with the list it describes.
+first = re.search(r"(?:^#[^\n]*\n)+(?=^\[\[service\]\]$)", src, flags=re.M) or re.search(r"^\[\[service\]\]$", src, flags=re.M)
+if first is None:
+    sys.exit(f"{TOML}: no services to put the cap before")
+
+src = src[:first.start()] + BLOCK + "\n" + src[first.start():]
+
+open(TOML, "w").write(src)
+print(f"{TOML}: the clusters are capped first, where nothing can hold it up")
