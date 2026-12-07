@@ -161,7 +161,7 @@ groups = ["root"]
 # 自己去读 /system/etc/vintf/manifest。
 [[service]]
 path = "/system/bin/sh"
-args = ["-c", 'setprop ctl.stop servicemanager; n=0; while [ $n -lt 20 ] && pidof servicemanager >/dev/null; do n=$((n+1)); /system/bin/sleep 0.2; done; setprop skyward.directory.sdk 37; echo "n=$n sdk=$(getprop skyward.directory.sdk)" > /skyward/directory.log; true']
+args = ["-c", 'mkdir -p /system/bin/bootstrap; /system/bin/ln -sf /system/bin/linker64 /system/bin/bootstrap/linker64; setprop ctl.stop servicemanager; n=0; while [ $n -lt 20 ] && pidof servicemanager >/dev/null; do n=$((n+1)); /system/bin/sleep 0.2; done; setprop skyward.directory.sdk 37; echo "n=$n sdk=$(getprop skyward.directory.sdk) bootstrap=$(/system/bin/readlink /system/bin/bootstrap/linker64)" > /skyward/directory.log; true']
 libraries = ["/system/lib64"]
 oneshot = true
 user = "root"
@@ -169,7 +169,7 @@ groups = ["root"]
 
 [[service]]
 path = "/mnt/system/system/bin/servicemanager"
-libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64"]
+libraries = ["/mnt/system/system/lib64", "/mnt/system_ext/lib64", "/vendor/lib64"]
 user = "root"
 groups = ["root"]
 
