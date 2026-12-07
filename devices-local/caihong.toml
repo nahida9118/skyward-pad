@@ -106,6 +106,14 @@ mounted = ["persist", "metadata"]
 # 没有 logd 就只能看 kmsg 里 Skyward 自己说的话。
 libraries = []
 
+[logd]
+# 原厂 recovery 的 ramdisk 自带 libsysutils.so 与 libcap.so，但 logd 这条
+# service 在 recovery 的 class 里根本没人拉，于是 logcat 永远 "logd not
+# running"。这里的 libraries 留空表示不需要从已装系统里借库。
+# 意义在于：qseecomd / KeyMint / Gatekeeper 这些 HAL 的报错走 liblog，
+# 没有 logd 就只能看 kmsg 里 Skyward 自己说的话。
+libraries = []
+
 [backup]
 # 本机 by-name 里是 nonmodemst1 / nonmodemst2，不是小米的 modemst1/2；
 # 另有 oplusreserve1..5 / vm-persist。基带与校准数据落点待逐项确认。
@@ -153,7 +161,7 @@ groups = ["root"]
 # 说上话。
 [[service]]
 path = "/vendor/bin/qseecomd"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/mnt/system/lib64", "/vendor/lib64"]
 ready_property = "vendor.sys.listeners.registered"
 user = "root"
 groups = ["root", "system", "drmrpc", "readproc", "log"]
@@ -162,7 +170,7 @@ groups = ["root", "system", "drmrpc", "readproc", "log"]
 # 等 servicemanager 上的实例。
 [[service]]
 path = "/vendor/bin/hw/android.hardware.security.keymint-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/mnt/system/lib64", "/vendor/lib64"]
 ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
 # 解密的其余几步在同一个进程里，目录不会自己知道，得一并报上去。
 registers = [
@@ -176,7 +184,7 @@ groups = ["root", "system", "drmrpc"]
 # 校验用户在锁屏上输的密码。同样是 AIDL 版，服务名不带 @1.0。
 [[service]]
 path = "/vendor/bin/hw/android.hardware.gatekeeper-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/system/lib64", "/mnt/system/lib64", "/vendor/lib64"]
 ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
 user = "root"
 groups = ["root", "system", "drmrpc"]
