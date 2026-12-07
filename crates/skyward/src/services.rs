@@ -173,6 +173,21 @@ pub fn place(library: &Path, folder: &Path) -> Result<PathBuf> {
     Ok(to)
 }
 
+/// Where what a program says of itself is kept, named after the program.
+const SPOKEN: &str = "/skyward";
+
+/// The streams a program's own words go to: one file for both of them, named
+/// after the program, so that the order it wrote them in is kept. A file that
+/// cannot be made leaves the streams where init leaves them.
+fn spoken(s: &Service) -> (Stdio, Stdio) {
+    let name = s.path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("program");
+    let made = std::fs::File::create(Path::new(SPOKEN).join(format!("{name}.log"))).and_then(|file| file.try_clone().map(|other| (file, other)));
+    match made {
+        Ok((out, err)) => (Stdio::from(out), Stdio::from(err)),
+        Err(_) => (Stdio::null(), Stdio::null()),
+    }
+}
+
 /// Start the program, wait until it ends and give how it ended.
 fn to_its_end(s: &Service, who: &Credentials, given: &Given) -> Result<ExitStatus> {
     let handed = given.make()?;
@@ -448,7 +463,12 @@ fn run(s: &Service, who: &Credentials, given: &Given) -> Result<String> {
 /// searched after those it is given here.
 fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, OwnedFd)]) -> Result<Command> {
     let mut cmd = Command::new(&s.path);
-    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // What the program says of itself goes to a file named after it, beside
+    // the recovery's log. A program that ends at once has nowhere else to
+    // say why, and reproducing its start by hand is what finding that out
+    // used to take.
+    let (says, says_after) = spoken(s);
+    cmd.args(&s.args).current_dir("/").stdin(Stdio::null()).stdout(says).stderr(says_after);
     cmd.envs(&s.environment);
     let mut libraries = s.libraries.clone();
     for (name, value) in &given.environment {
