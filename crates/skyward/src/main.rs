@@ -626,7 +626,18 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
         secure::publish_descriptions(&told)?;
         skyward_sys::kmsg(&format!("the service directory is told of {} of the phone's own services", told.len()))?;
     }
-    let libraries = secure::libraries()?;
+    // The bundle the installed system was built against may not open: its
+    // payload is read through a loop device, and a phone that will not read it
+    // there leaves every program below with only the folders it names itself.
+    // What went wrong is said in the kernel log rather than ending the
+    // bring-up before those programs start.
+    let libraries = match secure::libraries() {
+        Ok(libraries) => libraries,
+        Err(e) => {
+            skyward_sys::kmsg(&format!("the installed system's libraries not opened: {e:#}"))?;
+            None
+        }
+    };
     if let Some(dir) = &libraries {
         skyward_sys::kmsg(&format!("the phone's own libraries are at {}", dir.display()))?;
     }
