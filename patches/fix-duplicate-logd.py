@@ -23,6 +23,12 @@ libraries = []
 """
 
 text = open(CONFIG).read()
+# This device's configuration keeps no logd at all: the recovery logs to its
+# own file and the kernel log, and taking the installed system's over cost
+# five seconds of the first frame. The note that says so is enough.
+if "# [logd] —— 整段删掉" in text:
+    print(f"{CONFIG}: the recovery takes no logd, so there is none to keep one of")
+    sys.exit(0)
 count = text.count(BLOCK)
 body = text.replace(BLOCK, "")
 anchor = "[backup]\n"

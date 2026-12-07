@@ -32,6 +32,13 @@ groups = ["root"]
 
 src = open(TOML).read()
 
+# Once it is there once, it stays where it is: the note that explains the
+# order of the services is now below the oneshot that stops phoenix, and moving
+# the cap to "the first [[service]]" would carry it above that one.
+if src.count(BLOCK) == 1:
+    print(f"{TOML}: the clusters are capped once, and stay where they are")
+    sys.exit(0)
+
 # Whether it was appended at the end by an earlier version of this patch or
 # never written, there is to be exactly one, and it is to be the first.
 src = re.sub(r"# 恢复环境里没有温控 HAL.*?^groups = \[\"root\"\]\n+", "", src, flags=re.S | re.M)
