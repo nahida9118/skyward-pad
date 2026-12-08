@@ -2751,20 +2751,10 @@ impl Pages<'_> {
             }
             Effect::Unlock { user, code } => {
                 ensure!(self.decryptor.is_none(), "the data partition is being opened already");
-                // A pattern is places, not digits: the page counts the dots
-                // one to nine, the system counts them from nothing across the
-                // rows. Sent as characters, the bytes stretched are the bytes
-                // of the characters, and no answer but a refusal can come.
-                let pattern = matches!(&self.app.state.data, Data::Locked { keys: Keys::Pattern, .. });
-                let credential = if pattern {
-                    let mut places = code.into_bytes();
-                    for place in places.iter_mut() {
-                        *place -= b'1';
-                    }
-                    places
-                } else {
-                    code.into_bytes()
-                };
+                // A pattern goes as the characters of its dots: the system adds
+                // '1' to the place each one holds, so the bytes it stretches are
+                // the characters one to nine, and so are the ones here.
+                let credential = code.into_bytes();
                 let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential };
                 self.decryptor = Some(Decryptor::start(job)?);
             }
