@@ -193,6 +193,13 @@ impl<'a> Gatekeeper<'a> {
     /// this is not something to call twice over on a guess.
     pub fn verify(&self, slot: u32, enrolled: &[u8], password: &[u8]) -> Result<Token> {
         let what = "have the secure world check the credential";
+        eprintln!(
+            "gatekeeper: slot {slot}, handle {} bytes {:02x?}, credential {} bytes {:02x?}",
+            enrolled.len(),
+            &enrolled[..enrolled.len().min(12)],
+            password.len(),
+            password
+        );
         match self {
             Gatekeeper::Newer(device) => {
                 let reply = device.transact(VERIFY, &ask(slot, enrolled, password)).context(what)?;
