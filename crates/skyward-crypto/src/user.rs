@@ -13,7 +13,6 @@ use sha2::Sha256;
 /// Each of these names one use of the hashing, so the same bytes hashed
 /// for two purposes never agree.
 const SECDISCARDABLE: &[u8] = b"secdiscardable-transform";
-const GATEKEEPER: &[u8] = b"user-gk-authentication";
 const SECRET_GATEKEEPER: &[u8] = b"sp-gk-authentication";
 const PROTECTOR_SECRET: &[u8] = b"application-id";
 const FILE_KEY: &[u8] = b"fbe-key";
@@ -175,10 +174,12 @@ impl<'a> Record<'a> {
     }
 }
 
-/// What the secure world is asked to check: the stretched credential under
-/// its own name for that use.
+/// What the secure world is asked to check for the lock screen: the stretched
+/// credential itself. The phone hands Gatekeeper the scrypt output as it
+/// stands, so any further pass over it here would be a password the handle was
+/// never enrolled from.
 pub fn gatekeeper_password(stretched: &[u8]) -> Vec<u8> {
-    personalized_hash(GATEKEEPER, &[stretched])
+    stretched.to_vec()
 }
 
 /// SHA-512 of the parts behind a fixed name for what they are for.
