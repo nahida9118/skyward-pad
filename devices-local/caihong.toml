@@ -91,11 +91,6 @@ partition = "modem"
 #     prepare() 会先只读挂 persist、拷进 RAM，SSC 改注册表也改不到真身；
 #   - 轴向三个开关先全关：传感器坐标默认已按"右、上"对齐，实际方向不对时
 #     只改这三个 bool，逻辑一行不用动。
-[orientation]
-backend = "ssc"
-firmware = "adsps.jsn"
-calibration = { partition = "persist", path = "sensors" }
-
 [partitions]
 # 一加把 persist 挂 /mnt/vendor/persist，安全世界密钥 / WLAN MAC 在这里。
 # metadata 必需：KeyMint 解开的 dm-default-key blob 在 metadata 上，

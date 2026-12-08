@@ -343,14 +343,6 @@ pub fn settings(cx: &Ctx) -> Frame {
         out.push(Hit { rect: r, action: Action::Open(Screen::ScreenOff) });
     }
     y = slider.bottom;
-    if s.tablet {
-        y = widgets::section(&mut c, t, f, y, l.among("屏幕方向", "螢幕方向", "Screen orientation"));
-        let rotation = widgets::list(&mut c, t, f, y, &[
-            Row::new(l.among("自动旋转", "自動旋轉", "Auto-rotate")).trail(Trail::Switch(s.auto_rotate)),
-        ]);
-        out.extend(hits(&rotation.rows, &[Action::Toggle(Switch::AutoRotate)]));
-        y = rotation.bottom;
-    }
     if s.supports_vibration {
         y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::VIBRATION));
         let below = Row::new(l.pick(texts::settings::TOUCH_VIBRATION)).trail(Trail::Switch(s.vibrate));

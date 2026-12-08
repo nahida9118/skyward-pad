@@ -889,6 +889,14 @@ fn recovery() -> Result<()> {
             bcb::clear(&misc)?;
         }
         let cfg = DeviceConfig::load(Path::new("/").join(ramdisk::CONFIG))?;
+        // What the configuration has written before anything else runs: the
+        // kernel's policy off, for the phones that ask for it.
+        for one in &cfg.init.writes {
+            match std::fs::write(&one.path, &one.value) {
+                Ok(()) => skyward_sys::kmsg(&format!("wrote {} to {}", one.value, one.path))?,
+                Err(e) => skyward_sys::kmsg(&format!("{} was not written: {e:#}", one.path))?,
+            }
+        }
         skyward_sys::kmsg(&format!(
             "{} {} recovery up, misc command {:?} args {:?}, asking for {:?}",
             cfg.device.codename,
