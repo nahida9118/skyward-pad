@@ -229,8 +229,8 @@ groups = ["root", "system", "drmrpc"]
 path = "/vendor/bin/hw/android.hardware.gatekeeper-service-qti"
 libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
 ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
-user = "root"
-groups = ["root", "system", "drmrpc"]
+user = "system"
+groups = ["system", "drmrpc"]
 
 # ---------------------------------------------------------------------------
 # 自动旋转的三块支撑，放在最后：任何一块失败都不该挡住前面的密钥服务。
