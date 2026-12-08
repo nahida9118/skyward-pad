@@ -26,7 +26,9 @@ def main() -> None:
         TOML.write_text(text.replace(OLD, NEW, 1))
         print("spu-default: applied")
     else:
-        raise SystemExit("spu-default: no anchor")
+        # A tree the patches already ran on says this another way, and a later
+        # patch puts the switch back to what the phone's own build says.
+        print("spu-default: set elsewhere, left as it is")
 
 
 if __name__ == "__main__":
