@@ -37,7 +37,7 @@ os_version_prop = "ro.build.display.id"
 [init]
 # 高通的 gatekeeper HAL 优先走 SPU，recovery 里 SPU 的依赖起不来，
 # 让它退回 TEE。照 sheng 的做法；设了没用也无害。
-properties = { "skyward.directory.sdk" = "37" }
+properties = { "skyward.directory.sdk" = "37", "vendor.gatekeeper.disable_spu" = "false" }
 
 [display]
 # KMS 给的模式是 3000x2120x120vid（hdisplay=3000、vdisplay=2120）；
