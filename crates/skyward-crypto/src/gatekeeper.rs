@@ -72,7 +72,18 @@ fn note(read: &mut Reader) -> Result<Token> {
     // which a right answer leaves at nothing.
     read.i32().context("read how the secure world took the credential")?;
     read.i32().context("read how long the secure world asks to wait")?;
-    let note = written(read).context("read the note the secure world wrote")?;
+    // The interface hands the note over as a run of bytes. Read as a
+    // parcelable of its own, the length it carries was taken for the note and
+    // the MAC after it was never reached.
+    let at = read.here();
+    let raw = read.blob().context("read the note the secure world wrote")?;
+    let note = match Token::of(&raw) {
+        Ok(note) => note,
+        Err(_) => {
+            read.go(at)?;
+            written(read).context("read the note the secure world wrote")?
+        }
+    };
     read.go(end)?;
     Ok(note)
 }
