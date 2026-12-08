@@ -234,6 +234,32 @@ impl<'a> Gatekeeper<'a> {
         }
         match self {
             Gatekeeper::Newer(device) => {
+                // Three more ways in, sent before the one that counts: the
+                // same call with a password of zeroes, with the next user, and
+                // with a handle of zeroes. A service that compares what it is
+                // given answers these differently; one that never gets that
+                // far answers them the same as everything else.
+                {
+                    let zero_password = vec![0u8; password.len()];
+                    let zero_handle = vec![0u8; enrolled.len()];
+                    for (what, at, handle, secret) in [
+                        ("zero password", slot, enrolled, zero_password.as_slice()),
+                        ("next user", slot + 1, enrolled, password),
+                        ("zero handle", slot, zero_handle.as_slice(), password),
+                    ] {
+                        use std::io::Write;
+                        let line = match device.transact(VERIFY, &ask(at, handle, secret)) {
+                            Ok(reply) => {
+                                let bytes = reply.bytes();
+                                format!("gatekeeper: probe {what} at {at}: reply {} bytes {bytes:02x?}", bytes.len())
+                            }
+                            Err(e) => format!("gatekeeper: probe {what} at {at}: no reply, {e}"),
+                        };
+                        if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+                            let _ = writeln!(kept, "{line}");
+                        }
+                    }
+                }
                 let reply = device.transact(VERIFY, &ask(slot, enrolled, password)).context(what)?;
                 // The whole reply, before any of it is taken apart: a header
                 // this build does not know still leaves what came back.
