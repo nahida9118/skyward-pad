@@ -27,8 +27,10 @@ const INTERFACE: &str = "android.hardware.gatekeeper.IGatekeeper";
 pub const HARDWARE_SERVICE: &str = "android.hardware.gatekeeper@1.0::IGatekeeper";
 const INSTANCE: &str = "default";
 
-/// The method that checks a credential, as each kind numbers its methods.
-const VERIFY: u32 = 4;
+/// The method that checks a credential, as each kind numbers its methods:
+/// checking is declared first, so it is numbered one. Four is the method that
+/// makes a user's credential be forgotten, which is what every try reached.
+const VERIFY: u32 = 1;
 const HARDWARE_VERIFY: u32 = 2;
 
 /// How the older kind answers.
@@ -53,13 +55,13 @@ const NOTE_LENGTH: std::ops::Range<usize> = 16..20;
 fn ask(slot: u32, enrolled: &[u8], password: &[u8]) -> Parcel {
     let mut call = Parcel::call(INTERFACE);
     call.i32(slot as i32);
-    call.i64(0);
     call.blob(enrolled);
     call.blob(password);
     call
 }
 
 /// What the newer kind answered: the note it wrote for a right answer.
+
 fn note(read: &mut Reader) -> Result<Token> {
     if let Err(e) = status::ok(read) {
         return Err(match status::refused_with(&e) {
@@ -68,26 +70,38 @@ fn note(read: &mut Reader) -> Result<Token> {
             None => e.context("have the secure world check the credential"),
         });
     }
-    let end = read.structure().context("read what the secure world said about the credential")?;
-    // Whether the credential is to be enrolled again, and how long to wait,
-    // which a right answer leaves at nothing.
-    read.i32().context("read how the secure world took the credential")?;
-    read.i32().context("read how long the secure world asks to wait")?;
-    // The interface hands the note over as a run of bytes. Read as a
-    // parcelable of its own, the length it carries was taken for the note and
-    // the MAC after it was never reached.
-    let at = read.here();
+    // A response of the newer kind: whether one is there, its bytes, how it
+    // went, and how long the caller is asked to wait.
+    let there = read.i32().context("read whether the secure world answered")?;
+    if there == 0 {
+        bail!("the secure world answered with nothing");
+    }
     let raw = read.blob().context("read the note the secure world wrote")?;
+    let code = read.i32().context("read how the secure world took the credential")?;
+    let wait = read.i64().unwrap_or(0);
+    // Written down before it is read: a shape this build does not know yet
+    // still leaves what it was.
+    {
+        use std::io::Write;
+        if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+            let _ = writeln!(kept, "gatekeeper: code {code}, wait {wait}, note {} bytes {:02x?}", raw.len(), raw);
+        }
+    }
+    // The note arrives as the bytes of the token itself, or as a structure of
+    // its own, depending on how the interface was built.
     let note = match Token::of(&raw) {
         Ok(note) => note,
         Err(_) => {
-            read.go(at)?;
-            written(read).context("read the note the secure world wrote")?
+            let mut inside = Reader::new(&raw);
+            written(&mut inside).context("read the note the secure world wrote")?
         }
     };
-    read.go(end)?;
+    if code != 0 {
+        bail!("the secure world does not recognise that credential, and said {code}");
+    }
     Ok(note)
 }
+
 
 /// A note as the newer kind hands it over: a structure of its own, with
 /// the time it was written a structure inside it.
@@ -271,7 +285,6 @@ mod tests {
         }
         assert_eq!(r.string().unwrap(), INTERFACE);
         assert_eq!(r.i32().unwrap(), 100_000);
-        assert_eq!(r.i64().unwrap(), 0, "no challenge");
         assert_eq!(r.blob().unwrap(), vec![1; 58]);
         assert_eq!(r.blob().unwrap(), vec![2; 64]);
         assert_eq!(r.here(), call.bytes().len());
