@@ -235,6 +235,15 @@ impl<'a> Gatekeeper<'a> {
         match self {
             Gatekeeper::Newer(device) => {
                 let reply = device.transact(VERIFY, &ask(slot, enrolled, password)).context(what)?;
+                // The whole reply, before any of it is taken apart: a header
+                // this build does not know still leaves what came back.
+                {
+                    use std::io::Write;
+                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+                        let bytes = reply.bytes();
+                        let _ = writeln!(kept, "gatekeeper: reply {} bytes {:02x?}", bytes.len(), bytes);
+                    }
+                }
                 note(&mut reply.read())
             }
             Gatekeeper::Older(device) => {

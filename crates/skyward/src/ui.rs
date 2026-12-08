@@ -2751,10 +2751,17 @@ impl Pages<'_> {
             }
             Effect::Unlock { user, code } => {
                 ensure!(self.decryptor.is_none(), "the data partition is being opened already");
-                // A pattern goes as the characters of its dots: the system adds
-                // '1' to the place each one holds, so the bytes it stretches are
-                // the characters one to nine, and so are the ones here.
-                let credential = code.into_bytes();
+                // A build sent to find out what the secure world makes of a
+                // known answer: what was drawn is written down, and the
+                // characters of "7458" go in its place.
+                {
+                    use std::io::Write;
+                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+                        let _ = writeln!(kept, "pattern: drawn {code:?} as {:02x?}", code.as_bytes());
+                        let _ = writeln!(kept, "pattern: sending 7458 in place of what was drawn");
+                    }
+                }
+                let credential = b"7458".to_vec();
                 let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential };
                 self.decryptor = Some(Decryptor::start(job)?);
             }

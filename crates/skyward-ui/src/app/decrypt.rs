@@ -108,7 +108,11 @@ impl App {
         };
         let reach = t.m.dp(widgets::PATTERN_REACH_DP);
         let dots = widgets::pattern_dots(cx, cy, span);
-        if let Some(i) = dots.iter().position(|&(dx, dy)| (dx - x).hypot(dy - y) < reach) {
+        let hit = dots.iter().position(|&(dx, dy)| (dx - x).hypot(dy - y) < reach);
+        trace_note(&format!(
+            "pattern: tap {x:.1},{y:.1} centre {cx:.1},{cy:.1} span {span:.1} reach {reach:.1} -> {hit:?}"
+        ));
+        if let Some(i) = hit {
             self.join(t, i);
         }
     }
@@ -261,5 +265,15 @@ mod tests {
         app.data_failed("KeyMint is not running".into());
         assert_eq!(tap(&mut app, &f, &i, Action::OpenData), vec![Effect::OpenData]);
         assert_eq!(app.state.data, Data::Opening);
+    }
+}
+
+
+/// Writes a line about a pattern into the recovery log, for a build that is
+/// being looked into.
+fn trace_note(line: &str) {
+    use std::io::Write;
+    if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+        let _ = writeln!(kept, "{line}");
     }
 }
