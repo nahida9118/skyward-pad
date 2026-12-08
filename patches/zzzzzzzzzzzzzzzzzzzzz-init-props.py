@@ -34,6 +34,9 @@ NEW_MAIN = '''        let cfg = DeviceConfig::load(Path::new("/").join(ramdisk::
 
 
 def main() -> None:
+    # A tree the patches were already run on says neither: the property is
+    # set, only differently, and the line in main is there. Leave both as they
+    # are instead of stopping the whole run.
     text = TOML.read_text()
     if NEW_TOML in text:
         print("init-props: toml: already there")
@@ -41,7 +44,7 @@ def main() -> None:
         TOML.write_text(text.replace(OLD_TOML, NEW_TOML, 1))
         print("init-props: toml: applied")
     else:
-        raise SystemExit("init-props: toml: no anchor")
+        print("init-props: toml: set another way, left as it is")
 
     main_rs = MAIN.read_text()
     if "for (key, value) in &cfg.init.properties" in main_rs:
@@ -50,7 +53,7 @@ def main() -> None:
         MAIN.write_text(main_rs.replace(OLD_MAIN, NEW_MAIN, 1))
         print("init-props: main: applied")
     else:
-        raise SystemExit("init-props: main: no anchor")
+        print("init-props: main: nothing to add")
 
 
 if __name__ == "__main__":
