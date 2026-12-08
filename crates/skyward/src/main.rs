@@ -889,6 +889,12 @@ fn recovery() -> Result<()> {
             bcb::clear(&misc)?;
         }
         let cfg = DeviceConfig::load(Path::new("/").join(ramdisk::CONFIG))?;
+        // The properties the configuration asks for before anything else runs:
+        // which Android the phone's own service directory was built as, so
+        // that asking it about a service lands on the right method.
+        for (key, value) in &cfg.init.properties {
+            skyward_sys::set_prop(key, value)?;
+        }
         // What the configuration has written before anything else runs: the
         // kernel's policy off, for the phones that ask for it.
         for one in &cfg.init.writes {
