@@ -27,10 +27,12 @@ const INTERFACE: &str = "android.hardware.gatekeeper.IGatekeeper";
 pub const HARDWARE_SERVICE: &str = "android.hardware.gatekeeper@1.0::IGatekeeper";
 const INSTANCE: &str = "default";
 
-/// The method that checks a credential, as each kind numbers its methods:
-/// checking is declared first, so it is numbered one. Four is the method that
-/// makes a user's credential be forgotten, which is what every try reached.
-const VERIFY: u32 = 1;
+/// The method that checks a credential, as each kind numbers its methods. The
+/// interface declares them in this order: every credential taken away, one
+/// credential taken away, enrolling, then checking -- so checking is fourth,
+/// and the only one that takes a challenge as well as the user and two runs of
+/// bytes.
+const VERIFY: u32 = 4;
 const HARDWARE_VERIFY: u32 = 2;
 
 /// How the older kind answers.
@@ -55,12 +57,14 @@ const NOTE_LENGTH: std::ops::Range<usize> = 16..20;
 fn ask(slot: u32, enrolled: &[u8], password: &[u8]) -> Parcel {
     let mut call = Parcel::call(INTERFACE);
     call.i32(slot as i32);
+    call.i64(0);
     call.blob(enrolled);
     call.blob(password);
     call
 }
 
 /// What the newer kind answered: the note it wrote for a right answer.
+
 
 fn note(read: &mut Reader) -> Result<Token> {
     if let Err(e) = status::ok(read) {
@@ -70,37 +74,45 @@ fn note(read: &mut Reader) -> Result<Token> {
             None => e.context("have the secure world check the credential"),
         });
     }
-    // A response of the newer kind: whether one is there, its bytes, how it
-    // went, and how long the caller is asked to wait.
-    let there = read.i32().context("read whether the secure world answered")?;
-    if there == 0 {
-        bail!("the secure world answered with nothing");
-    }
+    // The answer: the note's bytes, how it went, and how long the caller is
+    // asked to wait. None of it is framed.
     let raw = read.blob().context("read the note the secure world wrote")?;
     let code = read.i32().context("read how the secure world took the credential")?;
-    let wait = read.i64().unwrap_or(0);
-    // Written down before it is read: a shape this build does not know yet
-    // still leaves what it was.
+    let wait = read.i32().unwrap_or(0);
+    // Written down before it is read: a shape this build does not know still
+    // leaves what it was.
     {
         use std::io::Write;
         if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
             let _ = writeln!(kept, "gatekeeper: code {code}, wait {wait}, note {} bytes {:02x?}", raw.len(), raw);
         }
     }
-    // The note arrives as the bytes of the token itself, or as a structure of
-    // its own, depending on how the interface was built.
-    let note = match Token::of(&raw) {
-        Ok(note) => note,
-        Err(_) => {
-            let mut inside = Reader::new(&raw);
-            written(&mut inside).context("read the note the secure world wrote")?
-        }
-    };
-    if code != 0 {
+    if code != 0 && code != 1 {
         bail!("the secure world does not recognise that credential, and said {code}");
     }
-    Ok(note)
+    match Token::of(&raw) {
+        Ok(note) => Ok(note),
+        Err(_) => laid_out(&raw),
+    }
 }
+
+/// A note as the older world lays it out: the signature first, then the
+/// numbers it was asked for and when it was written, every one packed.
+fn laid_out(raw: &[u8]) -> Result<Token> {
+    if raw.len() < 68 {
+        bail!("the secure world's note is {} bytes, too few to hold one", raw.len());
+    }
+    let own = |at: usize| i64::from_le_bytes(raw[at..at + 8].try_into().expect("eight bytes"));
+    Ok(Token {
+        mac: raw[..32].to_vec(),
+        challenge: own(32),
+        user: own(40),
+        authenticator: own(48),
+        kind: i32::from_le_bytes(raw[56..60].try_into().expect("four bytes")),
+        when: own(60),
+    })
+}
+
 
 
 /// A note as the newer kind hands it over: a structure of its own, with
@@ -285,6 +297,7 @@ mod tests {
         }
         assert_eq!(r.string().unwrap(), INTERFACE);
         assert_eq!(r.i32().unwrap(), 100_000);
+        assert_eq!(r.i64().unwrap(), 0, "no challenge");
         assert_eq!(r.blob().unwrap(), vec![1; 58]);
         assert_eq!(r.blob().unwrap(), vec![2; 64]);
         assert_eq!(r.here(), call.bytes().len());
