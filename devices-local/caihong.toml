@@ -213,7 +213,7 @@ groups = ["root", "system", "drmrpc", "readproc", "log"]
 # 等 servicemanager 上的实例。
 [[service]]
 path = "/vendor/bin/hw/android.hardware.security.keymint-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64/hw", "/vendor/lib64"]
+libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
 ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
 # 解密的其余几步在同一个进程里，目录不会自己知道，得一并报上去。
 registers = [
@@ -227,7 +227,7 @@ groups = ["root", "system", "drmrpc"]
 # 校验用户在锁屏上输的密码。同样是 AIDL 版，服务名不带 @1.0。
 [[service]]
 path = "/vendor/bin/hw/android.hardware.gatekeeper-service-qti"
-libraries = ["/system/lib64", "/vendor/lib64/hw", "/vendor/lib64"]
+libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
 ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
 user = "root"
 groups = ["root", "system", "drmrpc"]
@@ -283,6 +283,6 @@ groups = ["root"]
 # 把前面的密钥和传感器服务拖住（一条等不到就绪会阻塞 20 秒）。
 [[service]]
 path = "/vendor/bin/hw/android.hardware.boot-service.qti"
-libraries = ["/system/lib64", "/vendor/lib64/hw", "/vendor/lib64"]
+libraries = ["/mnt/system/system/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
 user = "root"
 groups = ["root", "system"]
