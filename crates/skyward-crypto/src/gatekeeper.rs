@@ -50,9 +50,8 @@ const NOTE_LENGTH: std::ops::Range<usize> = 16..20;
 /// The call that has the newer kind check `password` against what it
 /// recognises in `slot`. Nothing asked for the note, so it answers no
 /// challenge.
-fn ask(slot: u32, enrolled: &[u8], password: &[u8]) -> Parcel {
+fn ask(_slot: u32, enrolled: &[u8], password: &[u8]) -> Parcel {
     let mut call = Parcel::call(INTERFACE);
-    call.i32(slot as i32);
     call.i64(0);
     call.blob(enrolled);
     call.blob(password);
@@ -246,7 +245,6 @@ mod tests {
             r.i32().unwrap();
         }
         assert_eq!(r.string().unwrap(), INTERFACE);
-        assert_eq!(r.i32().unwrap(), 100_000);
         assert_eq!(r.i64().unwrap(), 0, "no challenge");
         assert_eq!(r.blob().unwrap(), vec![1; 58]);
         assert_eq!(r.blob().unwrap(), vec![2; 64]);
