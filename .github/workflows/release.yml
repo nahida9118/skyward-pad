@@ -10,6 +10,10 @@ name: Release caihong
 # happened keeps its artifact for seven days, and what a stage has to keep is
 # the image of the commit it names, not the newest one that happens to still be
 # around — so the branch's own build is called here rather than copied.
+#
+# The group is named apart from the called workflow's own. A called workflow
+# sees github.workflow as the caller's name, so both would ask for the same
+# group, and Actions cancels the pair as a deadlock before either runs.
 
 on:
   workflow_dispatch:
@@ -22,7 +26,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
