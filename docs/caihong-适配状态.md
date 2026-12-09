@@ -32,16 +32,15 @@
 - `spu_init` 失败：反汇编证明它恒返回 0。
 - `libkeymasterdeviceutils.so` 版本不一致。
 - keymint 崩溃干扰：把 keymint 冻结会让整条解锁流程卡死，说明它同步参与，
-  但它平时响应正常。
+  但它平时响应正常；且 `failure_counter` 为 0，不在锁定期。
 - HAL 校验调用者 uid、调错方法号/参数顺序、凭据应为裸 32 字节 scrypt 值。
+- ColorOS 自带 recovery 不能解密 /data（只有重启和格式化），没有官方实现可对照。
 
-最后一条未验证的环境差异：recovery 里没有 `ssgtzd`（ColorOS 有，pid 1660 左右），
-它是 QTI 给 TA 提供 SSD 安全存储的守护进程。`qseecomd` 在 recovery 里是在跑的。
-手动拉起需要 `LD_LIBRARY_PATH=/vendor/lib64:/vendor/lib64/hw:/mnt/system/system/lib64`
-（`libdmabufheap.so` 只在 `/mnt/system/system/lib64`），但需要 init 的两个 socket
-（`ssgtzd`、`ssgtz_opener`），是否能在 recovery 里常驻未验证。
-
-另外：ColorOS 自带的 recovery 不具备解密功能（只有重启、格式化），没有可对照的官方实现。
+最后一条未验证的环境差异：recovery 里没有 `ssgtzd`（ColorOS 有），它是 QTI 给 TA
+提供 SSD 安全存储的守护进程。`qseecomd` 在 recovery 里是在跑的。手动拉起需要
+`LD_LIBRARY_PATH=/vendor/lib64:/vendor/lib64/hw:/mnt/system/system/lib64`
+（`libdmabufheap.so` 只在 `/mnt/system/system/lib64`），但它需要 init 的两个 socket
+（`ssgtzd`、`ssgtz_opener`），能不能在 recovery 里常驻未验。
 
 ## 密码学事实（三重验证过，勿重新推导）
 
@@ -68,6 +67,28 @@
   必须按 tid 归属，或用 `ps -A -o PID,NAME | grep 全名`。
 - 反汇编：`objdump` 2.38 不支持 aarch64，用 capstone；`.rela.dyn` 是 APS2 打包格式。
 
+## 交出去的构建不写图案（`no-trace`）
+
+三处打点会写出不该随构建出去的东西：画出来的图案（`crates/skyward/src/ui.rs`）、
+每个点的坐标（`crates/skyward-ui/src/app/decrypt.rs`）、图案拉伸出来的哈希
+（`crates/skyward-crypto/src/gatekeeper.rs`）。最后一个就足以离线反推图案。
+
+`zzzz…-no-trace.py` 把这三处的写入口从「文件不在就建」改成「只打开已经存在的
+`/skyward/run/.trace`」。要在真机上重新拿到这些打点：
+
+```
+adb shell 'touch /skyward/run/.trace'
+```
+
+重启就没了。`zzzz…-quiet-guard.py` 每次 apply 会报这三处现在是静默还是又写回去了，
+防止后来的补丁悄悄把日志打开。
+
+## 发布
+
+tag `caihong-2026.12.09-archive` 是本阶段的归档版。`.github/workflows/release.yml` 在
+推 tag 时不重新构建，而是取该 commit 已成功的那次 `Build caihong` 产物，作为 Release
+附件留下来（artifact 只留 7 天，Release 不会过期）。所以顺序是：先有绿构建，再打 tag。
+
 ## 历史教训（勿重蹈）
 
 - `VERIFY` 方法号改成 1 就是 `deleteAllUsers`。曾误改一次，删掉了全部用户凭据，
@@ -77,9 +98,6 @@
 - 判断一个进程加载了哪个库，只看 `/proc/<pid>/maps`，不要凭库路径推测。
 - `/system` 是 tmpfs，重启即还原；`/dev/socket/logdw` 不在了要手工建。
 - 补丁是「后加补丁的锚点来自前一补丁生成的文本」，所以链条中间的补丁不能单独删。
-  真要停用链尾的补丁，得同时加一个撤销补丁把已经打进源码的改动摘掉，否则改动会留在源码里。
-
-## 现在的调试打点（保留，只打日志不改行为）
-
-- `zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-reply-raw.py`：把 verify 的原始回包打进日志。
-- `zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-drop-probe.py`：把三次额外探测摘掉（本文件）。
+  要停用链尾的补丁，得同时加一个撤销补丁把已经打进源码的改动摘掉（`gk-probe` 就是这样
+  退场的：`drop-probe` 摘改动 + 删脚本，两步缺一不可）。
+- `apply-patches` 会把补丁结果提交回源码，所以删一个补丁脚本 != 撤掉它的改动。
