@@ -53,8 +53,8 @@ jobs:
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "this stage is $(basename "$file" .md)"
 
-      # Everything this run's build left behind, in one directory: the image's
-      # zip and the three tools. The zip is the one that is not a tool.
+      # Everything this run's build left behind, in one directory: the image
+      # and the three tools.
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -64,18 +64,31 @@ jobs:
         id: image
         run: |
           ls -l dist
-          count=$(ls dist/*.zip 2>/dev/null | wc -l)
+          count=$(ls dist/*.img 2>/dev/null | wc -l)
           if [ "$count" -ne 1 ]; then
-            echo "::error::Expected one image zip from the build, found $count."
+            echo "::error::Expected one .img from the build, found $count."
             exit 1
           fi
-          zip=$(basename dist/*.zip)
-          echo "zip=$zip" >> "$GITHUB_OUTPUT"
-          echo "img=${zip%.zip}" >> "$GITHUB_OUTPUT"
-          echo "the image is $zip"
+          img=$(basename dist/*.img)
+          echo "img=$img" >> "$GITHUB_OUTPUT"
+          echo "zip=${img%.img}.zip" >> "$GITHUB_OUTPUT"
+          echo "the image is $img"
 
-      # The zip's own name says which commit is inside it, so the names are
-      # taken from the file rather than assembled here and left to agree.
+      # The build zips the image to hand it out, but an artifact with
+      # archive: false is read back out of its zip, so what arrives here is the
+      # 100 MiB image. It is zipped again rather than published at that size.
+      - name: Zip it again
+        env:
+          IMG: ${{ steps.image.outputs.img }}
+          ZIP: ${{ steps.image.outputs.zip }}
+        run: |
+          cd dist
+          zip -9 "$ZIP" "$IMG"
+          ls -l
+
+      # The image's own name says which commit is inside it, so the names in the
+      # notes are taken from the file rather than assembled there and left to
+      # agree.
       - name: Write the notes
         env:
           ZIP: ${{ steps.image.outputs.zip }}
