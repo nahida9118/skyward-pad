@@ -68,13 +68,13 @@ adb shell 'touch /skyward/run/.trace'
 也不需要先有一次绿构建。
 `.github/workflows/release.yml` 的触发条件是 `release/**` 有改动。往 `release/` 里放一个
 `<tag>.md`（文件名就是 tag，文件内容会追加到 Release 说明后面，空文件也行），推上去就会
-把 `caihong.yml` 当作可复用工作流跑一遍（不另写一份构建，避免两边跣差），成后在同一个 run
-里 `gh release create`，tag 自动建在这次 push 的 commit 上。构建失败则什么都不会发出去。
+把 `caihong.yml` 当作可复用工作流跑一遍（不另写一份构建，避免两边偏差），成功后会在同一个
+run 里 `gh release create`，tag 自动建在这次 push 的 commit 上。构建失败则什么都不会发出去。
 要发下一版：
 ```
 rm release/*.md && printf '备注\n' > release/<新 tag>.md && git add release && git commit -m 'chore: publish <新 tag>' && git push
 ```
-两个踩过的坑，勿重蹈：
+踩过的坑，勿重蹈：
 - 被调用的 workflow 若也声明 `concurrency: ${{ github.workflow }}-${{ github.ref }}`，在被调用时
   `github.workflow` 会变成调用方的名字，父子抢同一个组，Actions 判死锁，1 秒取消。调用方
   的组名要岔开（`release-${{ github.ref }}`）。
