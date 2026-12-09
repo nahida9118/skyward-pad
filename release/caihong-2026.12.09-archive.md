@@ -1,6 +1,10 @@
-The port was stopped here. The last thing found and not run down is written
-into the notes above: the secure world answers -10020, and recovery has no
-`ssgtzd`. That is where to pick it up again.
+The port was stopped here.
 
-The image is zipped here rather than taken from the build's artifact, which is
-read back out of its zip and arrives at its full hundred megabytes.
+What is left: the secure world answers -10020 where the note for the key
+service should be, and the one difference found and not tested is that recovery
+has no `ssgtzd`. Everything that was already ruled out, and how to get the same
+evidence again, is in `docs/caihong-适配状态.md`.
+
+The image is zipped in the publish step rather than taken from the build's
+artifact: an artifact uploaded with `archive: false` is read back out of its
+zip, so what arrives here is the raw hundred megabytes.
