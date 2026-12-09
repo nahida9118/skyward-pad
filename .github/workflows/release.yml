@@ -14,6 +14,9 @@ name: Release caihong
 # The group is named apart from the called workflow's own. A called workflow
 # sees github.workflow as the caller's name, so both would ask for the same
 # group, and Actions cancels the pair as a deadlock before either runs.
+#
+# workflow_dispatch is declared but cannot fire: the file only lives on caihong,
+# and a dispatch needs the workflow on the default branch. A push is the way in.
 
 on:
   workflow_dispatch:
@@ -103,7 +106,7 @@ jobs:
 
           - Starts and shows the interface; adb, MTP, fastbootd.
           - Reads the boot slot; installs and boots a second system.
-          - Boots quickly: the 15 s `isDeclared` wait and the 29 s SSC wait are gone.
+          - Boots quickly: the 15 s `isDeclared` wait is gone.
           - Automatic rotation is dropped, with its setting.
 
           **Does not work**

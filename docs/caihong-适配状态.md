@@ -11,7 +11,7 @@
 | adb / MTP / fastbootd | 可用 | 拔线重连的 adb 看门狗也在 |
 | 读启动槽位 | 可用 | 补 `android.hardware.boot-service.qti` |
 | 双系统安装与启动 | 可用 | |
-| 开机耗时 | 已优化 | 去掉 15 s 的 `isDeclared` 空等与 29 s 的 SSC 等待 |
+| 开机耗时 | 已优化 | 去掉 15 s 的 `isDeclared` 空等 |
 | 自动旋转 | 已移除 | 开关与 `[orientation]` 段一并删掉 |
 | 图案锁保护的 /data | **不可用** | TA 返回 `-10020`，见下 |
 
@@ -98,7 +98,10 @@ adb shell 'touch /skyward/run/.trace'
 
 ## 发布
 
-`.github/workflows/release.yml` 的触发条件是 `release/**` 有改动，或者手动跑一次。
+`.github/workflows/release.yml` 的触发条件只有 `release/**` 有改动。`workflow_dispatch`
+虽然写了，但发不起来：这个文件只在 `caihong` 分支上，而手动触发要求 workflow 在默认
+分支（`main`）上，所以 Actions 页面不会出现 Run workflow 按钮。发版就是推一下文件。
+
 往 `release/` 里放一个 `<tag>.md`（文件名就是 tag，文件内容会追加到 Release 说明后面，
 空文件也行），推上去就会把 `caihong.yml` 当作可复用工作流跑一遍（不另写一份构建，避免
 两边偏差），成功后会在同一个 run 里 `gh release create`，tag 自动建在这次 push 的 commit
