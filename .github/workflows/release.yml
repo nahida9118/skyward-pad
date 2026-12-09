@@ -1,20 +1,23 @@
 name: Release caihong
 
-# A tag marks a stage of this port. The image is not built again here: the
-# branch's own build already made one, and what a stage needs is that same
-# image kept past the artifact's seven days.
+# Publishing a stage is a push here, not a git tag made by hand: a tag that has
+# to be created somewhere else and pushed is one more thing to get wrong, and
+# it was.
 #
-# The build does not have to be of the tagged commit itself. A tag often lands
-# on a commit that only touches docs, and the image that was built just before
-# it is the same image. So the newest successful build whose commit is an
-# ancestor of the tag is the one taken; a warning says when it is older.
+# A file release/<tag>.md asks for a release called <tag>, and what it holds is
+# added to the notes; an empty one is enough. The tag itself is made by this
+# run, at the commit that carried the file.
 #
-#   git tag caihong-2026.12.09-archive
-#   git push origin caihong-2026.12.09-archive
+# The image is not built again. The branch's own build already made one, and
+# what a stage needs is that same image kept past the artifact's seven days, so
+# the newest successful build whose commit this push contains is the one taken.
+# A warning says when that is older than the push.
 
 on:
+  workflow_dispatch:
   push:
-    tags: ["caihong-*"]
+    branches: ["caihong"]
+    paths: ["release/**"]
 
 permissions:
   contents: write
@@ -26,13 +29,25 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # The whole history is here so a build's commit can be checked against
-      # the tag: an image from a commit the tag does not contain is not one to
-      # hand out.
+      # this push: an image from a commit this push does not contain is not one
+      # to hand out.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Find the newest build the tag contains
+      - name: Read what to call this stage
+        id: stage
+        run: |
+          file=$(ls release/*.md 2>/dev/null | head -n1)
+          if [ -z "$file" ]; then
+            echo "::error::No release/<tag>.md names this stage."
+            exit 1
+          fi
+          echo "tag=$(basename "$file" .md)" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "this stage is $(basename "$file" .md)"
+
+      - name: Find the newest build this push contains
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,14 +59,15 @@ jobs:
           while read -r id sha; do
             if git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
               echo "run=$id" >> "$GITHUB_OUTPUT"
-              echo "run $id built $sha, which the tag $GITHUB_REF_NAME contains"
+              echo "sha=$sha" >> "$GITHUB_OUTPUT"
+              echo "run $id built $sha, which this push contains"
               if [ "$sha" != "$GITHUB_SHA" ]; then
-                echo "::warning::The image comes from $sha, not from the tagged commit $GITHUB_SHA. That is the same image when only docs changed in between, but say so in the notes if it is not."
+                echo "::warning::The image comes from $sha, not from $GITHUB_SHA. That is the same image when only docs or release notes changed in between."
               fi
               exit 0
             fi
           done < runs.txt
-          echo "::error::No successful Build caihong run is contained by $GITHUB_SHA. Build that commit first, then tag it."
+          echo "::error::No successful Build caihong run is contained by $GITHUB_SHA. Build first, then ask for the release."
           exit 1
 
       - name: Take the image
@@ -62,9 +78,13 @@ jobs:
           gh run download "${{ steps.find.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n artifact -D dist
           ls -l dist
 
-      # The image carries the commit it was built from in its name. The notes
-      # say the name that was actually handed out rather than a shape of one.
+      # The image carries the commit it was built from in its name, and the
+      # notes say the name that was actually handed out rather than a shape of
+      # one. The commit that was built is not always the one being tagged, so it
+      # comes from the build that was found, not from this push.
       - name: Write the notes
+        env:
+          BUILT: ${{ steps.find.outputs.sha }}
         run: |
           cat > NOTES.md <<'EOF'
           This is the state the caihong port was left in. Archive, not a finished
@@ -107,14 +127,26 @@ jobs:
           What was learned, what was ruled out and how to get the same evidence
           again is in `docs/caihong-适配状态.md`.
           EOF
-          sed -i "s/<sha7>/${GITHUB_SHA::7}/" NOTES.md
+          if [ -s "${{ steps.stage.outputs.file }}" ]; then
+            printf '\n' >> NOTES.md
+            cat "${{ steps.stage.outputs.file }}" >> NOTES.md
+          fi
+          sed -i "s/<sha7>/${BUILT::7}/" NOTES.md
           grep -n 'fastboot flash' NOTES.md
 
-      - name: Publish
+      - name: Publish, or say it is already out
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.stage.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --notes-file NOTES.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" dist/*.zip --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file NOTES.md
+            echo "$TAG was already out; its image and notes are replaced"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" dist/*.zip \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes-file NOTES.md
+            echo "$TAG is out"
+          fi
