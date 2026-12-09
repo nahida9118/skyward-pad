@@ -1,12 +1,15 @@
 name: Release caihong
 
 # A tag marks a stage of this port. The image is not built again here: the
-# branch's own build already made one for the commit the tag points at, and
-# what a stage needs is that same image kept past the artifact's seven days.
+# branch's own build already made one, and what a stage needs is that same
+# image kept past the artifact's seven days.
 #
-# Tag a commit that has a green Build caihong run, then push the tag:
+# The build does not have to be of the tagged commit itself. A tag often lands
+# on a commit that only touches docs, and the image that was built just before
+# it is the same image. So the newest successful build whose commit is an
+# ancestor of the tag is the one taken; a warning says when it is older.
 #
-#   git tag caihong-2026.12.09-archive <sha>
+#   git tag caihong-2026.12.09-archive
 #   git push origin caihong-2026.12.09-archive
 
 on:
@@ -22,20 +25,34 @@ jobs:
     name: Publish the image the branch built
     runs-on: ubuntu-24.04
     steps:
-      - name: Find the build for this commit
+      # The whole history is here so a build's commit can be checked against
+      # the tag: an image from a commit the tag does not contain is not one to
+      # hand out.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Find the newest build the tag contains
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow caihong.yml --limit 30 \
-                 --json databaseId,headSha,conclusion \
-                 -q "[.[] | select(.headSha == \"$GITHUB_SHA\" and .conclusion == \"success\")][0].databaseId")
-          if [ -z "$id" ] || [ "$id" = "null" ]; then
-            echo "::error::No successful Build caihong run for $GITHUB_SHA. Build that commit first, then tag it."
-            exit 1
-          fi
-          echo "run=$id" >> "$GITHUB_OUTPUT"
-          echo "run $id built $GITHUB_SHA"
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow caihong.yml --limit 50 \
+            --json databaseId,headSha,conclusion \
+            -q '.[] | select(.conclusion == "success") | "\(.databaseId) \(.headSha)"' > runs.txt
+          echo "$(wc -l < runs.txt) successful build(s) to look at"
+          while read -r id sha; do
+            if git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+              echo "run=$id" >> "$GITHUB_OUTPUT"
+              echo "run $id built $sha, which the tag $GITHUB_REF_NAME contains"
+              if [ "$sha" != "$GITHUB_SHA" ]; then
+                echo "::warning::The image comes from $sha, not from the tagged commit $GITHUB_SHA. That is the same image when only docs changed in between, but say so in the notes if it is not."
+              fi
+              exit 0
+            fi
+          done < runs.txt
+          echo "::error::No successful Build caihong run is contained by $GITHUB_SHA. Build that commit first, then tag it."
+          exit 1
 
       - name: Take the image
         env:
@@ -45,9 +62,8 @@ jobs:
           gh run download "${{ steps.find.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n artifact -D dist
           ls -l dist
 
-      # The image carries the commit it was built from in its name, and so does
-      # every artifact of that build. The notes say the name that was actually
-      # handed out rather than a shape of one.
+      # The image carries the commit it was built from in its name. The notes
+      # say the name that was actually handed out rather than a shape of one.
       - name: Write the notes
         run: |
           cat > NOTES.md <<'EOF'
