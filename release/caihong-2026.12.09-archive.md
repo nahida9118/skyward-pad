@@ -1,1 +1,3 @@
-归档版。CE 解密的最后一条线索写在说明里。
+The port was stopped here. The last thing found and not run down is written
+into the notes above: the secure world answers -10020, and recovery has no
+`ssgtzd`.
