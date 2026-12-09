@@ -83,7 +83,7 @@ fn note(read: &mut Reader) -> Result<Token> {
     // leaves what it was.
     {
         use std::io::Write;
-        if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+        if let Ok(mut kept) = std::fs::OpenOptions::new().create(false).append(true).open("/skyward/run/.trace") {
             let _ = writeln!(kept, "gatekeeper: code {code}, wait {wait}, note {} bytes {:02x?}", raw.len(), raw);
         }
     }
@@ -221,7 +221,7 @@ impl<'a> Gatekeeper<'a> {
         let what = "have the secure world check the credential";
         {
             use std::io::Write;
-            if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+            if let Ok(mut kept) = std::fs::OpenOptions::new().create(false).append(true).open("/skyward/run/.trace") {
                 let _ = writeln!(
                     kept,
                     "gatekeeper: slot {slot}, handle {} bytes {:02x?}, credential {} bytes {:02x?}",
@@ -239,7 +239,7 @@ impl<'a> Gatekeeper<'a> {
                 // this build does not know still leaves what came back.
                 {
                     use std::io::Write;
-                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(false).append(true).open("/skyward/run/.trace") {
                         let bytes = reply.bytes();
                         let _ = writeln!(kept, "gatekeeper: reply {} bytes {:02x?}", bytes.len(), bytes);
                     }

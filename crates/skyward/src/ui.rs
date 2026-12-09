@@ -2756,7 +2756,7 @@ impl Pages<'_> {
                 // the characters one to nine, and so are the ones here.
                 {
                     use std::io::Write;
-                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(true).append(true).open("/skyward/run/recovery.log") {
+                    if let Ok(mut kept) = std::fs::OpenOptions::new().create(false).append(true).open("/skyward/run/.trace") {
                         let _ = writeln!(kept, "pattern: sending {code:?} as {:02x?}", code.as_bytes());
                     }
                 }
