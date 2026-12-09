@@ -4,7 +4,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Skyward is a recovery written in Rust, from scratch.
+Skyward is a recovery written in Rust, from scratch: decryption, installs and OTA
+updates, backup, WLAN, MTP, adb and fastbootd.
+
+> **This repository is a fork.** It is forked from
+> [`peiyuesheng666/skyward-pad`](https://github.com/peiyuesheng666/skyward-pad), which is
+> itself forked from [`kirklin/skyward`](https://github.com/kirklin/skyward). All three are
+> GPL-3.0-or-later. See [License](#license) for what this fork changes and for the full
+> attribution chain.
 
 <p align="center">
   <img src="assets/home.png" width="30%" alt="Home">
@@ -101,11 +108,22 @@ merged, super and the logical partitions in it are not flashed.
 
 ## Supported devices
 
+Every device is one file in `devices/`, and the build expands that directory into
+one job per device, so the table below and the build always cover the same set.
+
+### Tested on the device
+
 | Device | Codename | Tested system version |
 | --- | --- | --- |
 | Xiaomi 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM (Android 17) |
 | Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
+
+### Tablets
+
+| Device | Codename | Notes |
+| --- | --- | --- |
+| Xiaomi Pad 6S Pro 12.4 | `sheng` | 12.4" tablet, native landscape panel, no vibration motor. Verified by a full GUI install of a 10.2 GB ROM on the device — see [`docs/sheng-install-validation.md`](docs/sheng-install-validation.md) |
 
 ### 🚧 Under construction
 
@@ -138,11 +156,14 @@ not been verified.
 | 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
 | 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
 
+Adding a device is one TOML file plus a build run: `.github/workflows/build.yml`
+builds every file in `devices/`, so a new model is picked up automatically.
+
 ## Installing Skyward
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
+Skyward needs an unlocked bootloader. Download the zip for your device from
+[this repository's Releases](../../releases), where each shows as the device's
+model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
 `SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
 the slot the phone runs from, with the phone in fastboot mode:
 
@@ -151,6 +172,9 @@ unzip skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.zip
 fastboot flash recovery skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.img
 fastboot reboot recovery
 ```
+
+On a phone with no build of its own here, the upstream releases are the place to
+look: [`kirklin/skyward` releases](https://github.com/kirklin/skyward/releases).
 
 Afterwards Skyward updates itself over Wi-Fi from its newest release, on the
 Skyward update page in Settings; a newer image, unzipped, also installs from its own
@@ -236,22 +260,26 @@ package on Xiaomi's server, reading only the part of the package the partition i
 in, and checks its SHA-256 against the device file:
 
 ```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+target/release/skyward-pack stock --config devices/sheng.toml --out target/stock/sheng/recovery.img
 ```
 
 Then it builds the image on top of it:
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock target/stock/sheng/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/sheng.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --out target/skyward-sheng.img
 ```
+
+All device images are built by `.github/workflows/build.yml` on every push: one
+job per file in `devices/`, so locally you only need the commands above when you
+are working on a single device.
 
 Tests and lints run on the computer; what runs only on the phone is linted for it:
 
@@ -295,4 +323,33 @@ for two texts that run into each other.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+Skyward is licensed under [GPL-3.0-or-later](LICENSE).
+
+**Attribution chain.** This repository is a fork of
+[`peiyuesheng666/skyward-pad`](https://github.com/peiyuesheng666/skyward-pad), which
+is a fork of [`kirklin/skyward`](https://github.com/kirklin/skyward). Copyright in the
+inherited code belongs to the upstream authors — the About page still credits
+`© 2026 Kirk Lin`. Changes made in this fork are distributed under the same licence,
+as GPL-3.0 §5(a) requires.
+
+**What this fork changes**, relative to `peiyuesheng666/skyward-pad` (verified by
+comparing the SHA-256 of every file in both trees, 2026-12):
+
+- `README.md` and `README.zh-CN.md` rewritten: the device tables now match
+  `devices/` (the tablet `sheng` was missing), the install section points at this
+  repository's own releases, and the licence and attribution sections below were
+  added.
+- `resources/fonts/MiSans-LICENSE.txt` added, so the embedded MiSans font carries its
+  attribution and terms.
+
+No source or device configuration differs from the upstream fork as of 2026-12.
+
+**Third-party assets:**
+
+| Asset | Licence | Note |
+| --- | --- | --- |
+| `resources/fonts/MiSansVF.ttf` | MiSans font licence (Xiaomi) | Embedded as the UI font, shipped unmodified. See [`resources/fonts/MiSans-LICENSE.txt`](resources/fonts/MiSans-LICENSE.txt) |
+| `resources/fonts/KirkMono-Regular.ttf` | SIL Open Font License 1.1 | Full text in `resources/fonts/KirkMono-OFL.txt`, and packed into the image |
+| `resources/ntfs-3g/ntfs-3g` | GPL-2.0 / LGPL-2.1 | Statically linked ARM64 build. Source, SHA-256 and the exact rebuild command are in `resources/ntfs-3g/README`; licence texts in `COPYING` and `COPYING.LIB` |
+
+Third-party Rust crates keep their own licences, listed in `Cargo.lock`.
