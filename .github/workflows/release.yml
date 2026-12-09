@@ -1,0 +1,99 @@
+name: Release caihong
+
+# A tag marks a stage of this port. The image is not built again here: the
+# branch's own build already made one for the commit the tag points at, and
+# what a stage needs is that same image kept past the artifact's seven days.
+#
+# Tag a commit that has a green Build caihong run, then push the tag:
+#
+#   git tag caihong-2026.12.09-archive <sha>
+#   git push origin caihong-2026.12.09-archive
+
+on:
+  push:
+    tags: ["caihong-*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish the image the branch built
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Find the build for this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow caihong.yml --limit 30 \
+                 --json databaseId,headSha,conclusion \
+                 -q "[.[] | select(.headSha == \"$GITHUB_SHA\" and .conclusion == \"success\")][0].databaseId")
+          if [ -z "$id" ] || [ "$id" = "null" ]; then
+            echo "::error::No successful Build caihong run for $GITHUB_SHA. Build that commit first, then tag it."
+            exit 1
+          fi
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+          echo "run $id built $GITHUB_SHA"
+
+      - name: Take the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          gh run download "${{ steps.find.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n artifact -D dist
+          ls -l dist
+
+      - name: Write the notes
+        run: |
+          cat > NOTES.md <<'EOF'
+          This is the state the caihong port was left in. Archive, not a finished
+          recovery: it starts, it flashes, it installs, it runs, and one thing it
+          does not do is open a data partition that a screen lock guards.
+
+          **Works**
+
+          - Starts and shows the interface; adb, MTP, fastbootd.
+          - Reads the boot slot; installs and boots a second system.
+          - Boots quickly: the 15 s `isDeclared` wait and the 29 s SSC wait are gone.
+          - Automatic rotation is dropped, with its setting.
+
+          **Does not work**
+
+          - A pattern lock is checked by the secure world and the pattern and the
+            handle it is enrolled with are accepted, but the secure world answers
+            -10020 where the note for the key service should be. That code appears
+            in none of the four HAL libraries, so it is inside the TA. Without the
+            note a data partition guarded by a screen lock cannot be opened.
+          - The last difference found and not tested: recovery has no `ssgtzd`, the
+            QTI daemon that backs a TA's secure storage; ColorOS has one.
+          - keymint keeps aborting under one of its two `android.hardwar` instances.
+
+          **Flashing**
+
+          ```
+          fastboot flash recovery skyward-<sha7>-caihong-ColorOS-17.img
+          ```
+
+          The image is the whole recovery partition and is flashed as it is.
+
+          **Before you hand the phone to anyone**
+
+          This build does not write the drawn pattern, the tapped dots or the
+          stretched hash into `/skyward/run/recovery.log`. To have them back while
+          looking into something, `adb shell 'touch /skyward/run/.trace'`; a reboot
+          removes it again.
+
+          What was learned, what was ruled out and how to get the same evidence
+          again is in `docs/caihong-适配状态.md`.
+          EOF
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file NOTES.md
