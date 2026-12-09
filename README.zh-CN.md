@@ -4,7 +4,12 @@
 
 [English](README.md) | 简体中文
 
-Skyward 是使用 Rust 编写的 recovery，从零开始编写。
+Skyward 是使用 Rust 编写的 recovery，从零开始编写：解密、安装与 OTA 更新、备份、WLAN、
+MTP、adb 与 fastbootd。
+
+> **本仓库是 fork。** 上游为 [`peiyuesheng666/skyward-pad`](https://github.com/peiyuesheng666/skyward-pad)，
+> 再上溯为 [`kirklin/skyward`](https://github.com/kirklin/skyward)，三者均为 GPL-3.0-or-later。
+> 本仓相对上游改了什么、完整的署名链条见[许可证](#许可证)一节。
 
 <p align="center">
   <img src="assets/home.png" width="30%" alt="首页">
@@ -86,11 +91,21 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ## 支持的机型
 
+每个机型是 `devices/` 里的一个文件，构建时会把该目录展开成「一个机型一个 job」，所以下面的表和构建覆盖的机型始终是同一批。
+
+### 真机验证过
+
 | 机型 | 代号 | 测试的系统版本 |
 | --- | --- | --- |
 | 小米 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM（Android 17） |
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
+
+### 平板
+
+| 机型 | 代号 | 说明 |
+| --- | --- | --- |
+| 小米平板 6S Pro 12.4 | `sheng` | 12.4 寸平板，屏幕原生横向，无振动马达。已在真机上完成一次 10.2 GB ROM 的图形界面安装，过程见 [`docs/sheng-install-validation.md`](docs/sheng-install-validation.md) |
 
 ### 🚧 施工中
 
@@ -118,15 +133,19 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 | 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM（Android 17） |
 | 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM（Android 17） |
 
+新增机型只需要加一个 TOML 文件再跑一次构建，`.github/workflows/build.yml` 会自动把它纳入 matrix。
+
 ## 安装 Skyward
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/kirklin/skyward/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
+Skyward 需要已解锁的 bootloader。从[本仓库的 Releases](../../releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
 
 ```sh
 unzip skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.zip
 fastboot flash recovery skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.img
 fastboot reboot recovery
 ```
+
+本仓没有构建的机型，去上游的 releases 找：[`kirklin/skyward` releases](https://github.com/kirklin/skyward/releases)。
 
 之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面安装解压出来的新版镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
 
@@ -166,25 +185,27 @@ cargo build --release -p skyward-pack
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
-打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256：
+打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256。以平板 `sheng` 为例：
 
 ```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+target/release/skyward-pack stock --config devices/sheng.toml --out target/stock/sheng/recovery.img
 ```
 
 然后在它的基础上构建镜像：
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock target/stock/sheng/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/sheng.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --out target/skyward-sheng.img
 ```
+
+全部机型的镜像由 `.github/workflows/build.yml` 在每次 push 时构建：`devices/` 里的每个文件一个 job，所以只有在单独调某个机型时才需要手工跑上面两条命令。
 
 测试和代码检查在电脑上运行；只在手机上运行的代码按照手机目标检查：
 
@@ -214,4 +235,23 @@ cargo run --release -p skyward-preview -- target/preview --lang en
 
 ## 许可证
 
-[GPL-3.0-or-later](LICENSE)
+Skyward 以 [GPL-3.0-or-later](LICENSE) 发布。
+
+**署名链条。** 本仓库 fork 自 [`peiyuesheng666/skyward-pad`](https://github.com/peiyuesheng666/skyward-pad)，后者 fork 自 [`kirklin/skyward`](https://github.com/kirklin/skyward)。继承部分的著作权归上游作者所有 —— “关于本机”页至今署名 `© 2026 Kirk Lin`。本仓所做的改动按 GPL-3.0 §5(a) 的要求，以同一许可发布。
+
+**本仓相对 `peiyuesheng666/skyward-pad` 改了什么**（2026-12 逐文件比对两棵树中每个文件的 SHA-256 得出）：
+
+- 重写 `README.md` 与 `README.zh-CN.md`：机型表补上缺的平板 `sheng`，安装一节改为指向本仓库自己的 Releases，新增下面的许可证与署名说明。
+- 新增 `resources/fonts/MiSans-LICENSE.txt`，让内嵌的 MiSans 字体带上署名与使用条件。
+
+截至 2026-12，源码与机型配置相对上游 fork 没有差异。
+
+**第三方资源：**
+
+| 资源 | 许可 | 说明 |
+| --- | --- | --- |
+| `resources/fonts/MiSansVF.ttf` | MiSans 字体许可（小米） | 作为界面字体嵌入，按原样分发。见 [`resources/fonts/MiSans-LICENSE.txt`](resources/fonts/MiSans-LICENSE.txt) |
+| `resources/fonts/KirkMono-Regular.ttf` | SIL Open Font License 1.1 | 全文在 `resources/fonts/KirkMono-OFL.txt`，并打包进镜像 |
+| `resources/ntfs-3g/ntfs-3g` | GPL-2.0 / LGPL-2.1 | 静态链接的 ARM64 构建。源码地址、SHA-256 与完整重建命令在 `resources/ntfs-3g/README`，许可全文在同目录的 `COPYING` 与 `COPYING.LIB` |
+
+第三方 Rust crate 各自保留其许可，清单见 `Cargo.lock`。
