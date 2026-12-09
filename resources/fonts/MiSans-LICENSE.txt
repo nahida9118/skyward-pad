@@ -1,0 +1,45 @@
+MiSans 字体 — 署名与使用声明
+MiSans font — attribution and terms of use
+==========================================
+
+本软件内含 Xiaomi MiSans 字体（resources/fonts/MiSansVF.ttf，可变字重），
+仅作为界面字体嵌入使用；字体文件按官方原样随包分发，未做任何修改。
+This software embeds the Xiaomi MiSans font (resources/fonts/MiSansVF.ttf) as its
+interface font. The font file is shipped unmodified, exactly as published.
+
+权利人 / Rights holder
+----------------------
+小米科技有限责任公司（Xiaomi Inc.）
+
+官方页面 / Official page
+------------------------
+https://hyperos.mi.com/font/
+
+许可协议全文 / Full licence agreement (official PDF)
+----------------------------------------------------
+https://hyperos.mi.com/font-download/MiSans字体知识产权许可协议.pdf
+
+使用条件（协议原文）/ Conditions of use (verbatim)
+--------------------------------------------------
+依《MiSans 字体知识产权许可协议》，使用 MiSans 字体须满足以下条件：
+
+  1）您应在软件中特别注明使用了 MiSans 字体。
+     You shall specifically indicate in the Software that You are using MiSans fonts.
+
+  2）您不得对 MiSans 字体或其任何单独组件进行改编或二次开发。
+     You shall not adapt or redevelop MiSans fonts or any of their individual components.
+
+  3）您不得单独将 MiSans 字体或其组件对外租赁、再许可、给予、出借或进一步分发
+     字体软件或其任何副本以及重新分发或售卖。
+     You shall not individually rent, sublicense, give, loan, or further distribute the
+     MiSans fonts or their components, or any copies thereof, nor shall You redistribute
+     or sell them.
+
+本项目的对应做法 / How this project complies
+---------------------------------------------
+- 署名：仓库 README 的 License 一节与 resources/fonts/ 下的本文件均注明使用 MiSans 字体。
+- 未改编：字体文件原样分发，未修改字形、未拆分组件。
+- 未单独分发：字体只嵌入在 recovery 镜像内随本软件分发，不单独提供字体下载。
+
+本文件不是许可协议的替代文本；协议以小米官方发布的原文为准。
+This file is a notice, not a substitute for the agreement; the official text prevails.
