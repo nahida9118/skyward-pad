@@ -45,6 +45,9 @@ jobs:
           gh run download "${{ steps.find.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n artifact -D dist
           ls -l dist
 
+      # The image carries the commit it was built from in its name, and so does
+      # every artifact of that build. The notes say the name that was actually
+      # handed out rather than a shape of one.
       - name: Write the notes
         run: |
           cat > NOTES.md <<'EOF'
@@ -61,11 +64,11 @@ jobs:
 
           **Does not work**
 
-          - A pattern lock is checked by the secure world and the pattern and the
+          - A pattern lock is checked by the secure world, and the pattern and the
             handle it is enrolled with are accepted, but the secure world answers
             -10020 where the note for the key service should be. That code appears
             in none of the four HAL libraries, so it is inside the TA. Without the
-            note a data partition guarded by a screen lock cannot be opened.
+            note, a data partition guarded by a screen lock cannot be opened.
           - The last difference found and not tested: recovery has no `ssgtzd`, the
             QTI daemon that backs a TA's secure storage; ColorOS has one.
           - keymint keeps aborting under one of its two `android.hardwar` instances.
@@ -88,6 +91,8 @@ jobs:
           What was learned, what was ruled out and how to get the same evidence
           again is in `docs/caihong-适配状态.md`.
           EOF
+          sed -i "s/<sha7>/${GITHUB_SHA::7}/" NOTES.md
+          grep -n 'fastboot flash' NOTES.md
 
       - name: Publish
         env:
