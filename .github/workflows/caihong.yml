@@ -19,6 +19,9 @@ name: Build caihong
 
 on:
   workflow_dispatch:
+  # Release caihong calls this rather than keeping a second copy of the build
+  # and letting the two drift.
+  workflow_call:
   push:
     branches: ["caihong"]
     paths:

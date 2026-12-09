@@ -1,17 +1,15 @@
 name: Release caihong
 
-# Publishing a stage is a push here, not a git tag made by hand: a tag that has
-# to be created somewhere else and pushed is one more thing to get wrong, and
-# it was.
+# A push here publishes a stage. No tag is made by hand and none is needed: the
+# run makes it.
 #
 # A file release/<tag>.md asks for a release called <tag>, and what it holds is
-# added to the notes; an empty one is enough. The tag itself is made by this
-# run, at the commit that carried the file.
+# added to the notes; an empty one is enough.
 #
-# The image is not built again. The branch's own build already made one, and
-# what a stage needs is that same image kept past the artifact's seven days, so
-# the newest successful build whose commit this push contains is the one taken.
-# A warning says when that is older than the push.
+# The image is built in the run rather than looked for. A build that already
+# happened keeps its artifact for seven days, and what a stage has to keep is
+# the image of the commit it names, not the newest one that happens to still be
+# around — so the branch's own build is called here rather than copied.
 
 on:
   workflow_dispatch:
@@ -23,17 +21,21 @@ permissions:
   contents: write
   actions: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/caihong.yml
+
   publish:
-    name: Publish the image the branch built
+    name: Publish
+    needs: build
     runs-on: ubuntu-24.04
     steps:
-      # The whole history is here so a build's commit can be checked against
-      # this push: an image from a commit this push does not contain is not one
-      # to hand out.
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Read what to call this stage
         id: stage
@@ -47,44 +49,33 @@ jobs:
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "this stage is $(basename "$file" .md)"
 
-      - name: Find the newest build this push contains
-        id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run list --repo "$GITHUB_REPOSITORY" --workflow caihong.yml --limit 50 \
-            --json databaseId,headSha,conclusion \
-            -q '.[] | select(.conclusion == "success") | "\(.databaseId) \(.headSha)"' > runs.txt
-          echo "$(wc -l < runs.txt) successful build(s) to look at"
-          while read -r id sha; do
-            if git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
-              echo "run=$id" >> "$GITHUB_OUTPUT"
-              echo "sha=$sha" >> "$GITHUB_OUTPUT"
-              echo "run $id built $sha, which this push contains"
-              if [ "$sha" != "$GITHUB_SHA" ]; then
-                echo "::warning::The image comes from $sha, not from $GITHUB_SHA. That is the same image when only docs or release notes changed in between."
-              fi
-              exit 0
-            fi
-          done < runs.txt
-          echo "::error::No successful Build caihong run is contained by $GITHUB_SHA. Build first, then ask for the release."
-          exit 1
+      # Everything this run's build left behind, in one directory: the image's
+      # zip and the three tools. The zip is the one that is not a tool.
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
 
-      - name: Take the image
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Say what came out
+        id: image
         run: |
-          mkdir dist
-          gh run download "${{ steps.find.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n artifact -D dist
           ls -l dist
+          count=$(ls dist/*.zip 2>/dev/null | wc -l)
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Expected one image zip from the build, found $count."
+            exit 1
+          fi
+          zip=$(basename dist/*.zip)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "img=${zip%.zip}" >> "$GITHUB_OUTPUT"
+          echo "the image is $zip"
 
-      # The image carries the commit it was built from in its name, and the
-      # notes say the name that was actually handed out rather than a shape of
-      # one. The commit that was built is not always the one being tagged, so it
-      # comes from the build that was found, not from this push.
+      # The zip's own name says which commit is inside it, so the names are
+      # taken from the file rather than assembled here and left to agree.
       - name: Write the notes
         env:
-          BUILT: ${{ steps.find.outputs.sha }}
+          ZIP: ${{ steps.image.outputs.zip }}
+          IMG: ${{ steps.image.outputs.img }}
         run: |
           cat > NOTES.md <<'EOF'
           This is the state the caihong port was left in. Archive, not a finished
@@ -100,7 +91,7 @@ jobs:
 
           **Does not work**
 
-          - A pattern lock is checked by the secure world, and the pattern and the
+          - A pattern lock is checked by the secure world. The pattern and the
             handle it is enrolled with are accepted, but the secure world answers
             -10020 where the note for the key service should be. That code appears
             in none of the four HAL libraries, so it is inside the TA. Without the
@@ -111,11 +102,12 @@ jobs:
 
           **Flashing**
 
-          ```
-          fastboot flash recovery skyward-<sha7>-caihong-ColorOS-17.img
-          ```
+          The zip holds one file, and that file is the whole recovery partition:
 
-          The image is the whole recovery partition and is flashed as it is.
+          ```
+          unzip <zip>
+          fastboot flash recovery <img>
+          ```
 
           **Before you hand the phone to anyone**
 
@@ -131,7 +123,7 @@ jobs:
             printf '\n' >> NOTES.md
             cat "${{ steps.stage.outputs.file }}" >> NOTES.md
           fi
-          sed -i "s/<sha7>/${BUILT::7}/" NOTES.md
+          sed -i "s|<zip>|$ZIP|g; s|<img>|$IMG|g" NOTES.md
           grep -n 'fastboot flash' NOTES.md
 
       - name: Publish, or say it is already out
