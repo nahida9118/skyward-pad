@@ -845,13 +845,38 @@ const BUILD_VERSION: [&str; 3] = ["ro.build.version.release", "ro.build.version.
 #[cfg(target_os = "android")]
 fn adopt_installed_version(props: &std::collections::HashMap<String, String>) -> Result<()> {
     for name in BUILD_VERSION {
-        let value = props.get(name).with_context(|| format!("the installed system says no {name}"))?;
-        if skyward_sys::prop(name).as_ref() != Some(value) {
+        let installed = props.get(name).with_context(|| format!("the installed system says no {name}"))?;
+        // The vendor image keeps a patch level of its own, older than the
+        // system's once the phone has taken an update since. The secure world
+        // reads it as part of the build the storage keys were made under, and
+        // refuses to renew a key for an older build than that (KeyMint's
+        // INVALID_ARGUMENT), so it is never set below the system's.
+        let value = match name {
+            "ro.vendor.build.security_patch" => props
+                .get("ro.build.version.security_patch")
+                .and_then(|system| later(installed, system))
+                .unwrap_or(installed.as_str()),
+            _ => installed.as_str(),
+        };
+        if skyward_sys::prop(name).as_deref() != Some(value) {
             skyward_sys::set_prop(name, value)?;
         }
         skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
     }
     Ok(())
+}
+
+/// The later of two `YYYY-MM-DD` patch levels, or `None` when either does not
+/// read as a date: guessing between two is worse than leaving the phone's own
+/// value standing.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn later<'a>(one: &'a str, other: &'a str) -> Option<&'a str> {
+    let date = |s: &str| s.parse::<skyward_info::PatchLevel>().is_ok();
+    match (date(one), date(other)) {
+        (true, true) if other > one => Some(other),
+        (true, true) => Some(one),
+        _ => None,
+    }
 }
 
 /// The recovery service. Its own folder is made and its log kept there from

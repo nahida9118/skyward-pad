@@ -156,6 +156,23 @@ fn lines(text: &str) -> Result<Vec<(usize, Vec<String>)>> {
             '#' if word.is_none() => {
                 while chars.next_if(|&c| c != '\n').is_some() {}
             }
+            // A vendor script writes comments the C way as often as with '#'.
+            '/' if word.is_none() && chars.peek().is_some_and(|&c| c == '/' || c == '*') => {
+                if chars.next() == Some('*') {
+                    loop {
+                        match chars.next().with_context(|| format!("line {number}: a comment is not closed"))? {
+                            '*' if chars.next_if(|&c| c == '/').is_some() => break,
+                            '\n' => {
+                                number += 1;
+                                began = number;
+                            }
+                            _ => {}
+                        }
+                    }
+                } else {
+                    while chars.next_if(|&c| c != '\n').is_some() {}
+                }
+            }
             '"' => {
                 let quoted = word.get_or_insert_with(String::new);
                 loop {
